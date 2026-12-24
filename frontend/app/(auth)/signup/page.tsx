@@ -39,7 +39,11 @@ export default function SignupPage() {
     const v = { full_name, email, organization_name, password };
     setError(null);
     try {
-      const r = await api<{ message: string }>("/api/auth/signup", { method: "POST", body: v });
+      const r = await api<{ message: string; verification_required?: boolean }>("/api/auth/signup", { method: "POST", body: v });
+      if (r.verification_required === false) {
+        window.location.href = `/login?created=1`;
+        return;
+      }
       setDone(r.message);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Unable to create account.");

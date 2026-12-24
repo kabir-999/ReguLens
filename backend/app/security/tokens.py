@@ -56,8 +56,8 @@ def verify_csrf(secret: str, token: str | None, binding: str) -> bool:
 
 def validate_password_strength(password: str, email: str | None = None) -> list[str]:
     problems = []
-    if len(password) < 12:
-        problems.append("Password must be at least 12 characters.")
+    if len(password) < 6:
+        problems.append("Password must be at least 6 characters.")
     if len(password) > 256:
         problems.append("Password must be at most 256 characters.")
     classes = sum(

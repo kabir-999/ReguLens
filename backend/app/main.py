@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.routes import (
+    alerts,
     assistant,
     auth,
     changes,
@@ -65,7 +66,7 @@ def create_app() -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
 
-    for r in (system, auth, documents, assistant, changes, impact, tasks, reports, graph, ingestion, workspace):
+    for r in (system, auth, alerts, documents, assistant, changes, impact, tasks, reports, graph, ingestion, workspace):
         app.include_router(r.router)
 
     @app.exception_handler(RequestValidationError)

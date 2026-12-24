@@ -252,3 +252,98 @@ def test_sebi_listing_parsed_into_items_with_dates():
     items = _sebi_listing(_FakeFetcher({SEBI_CIRCULARS_LISTING: body}))
     assert len(items) == 1 and items[0]["title"] == "Framework & rules"
     assert _iso(items[0]["pubDate"]) == "2026-12-23"
+
+
+def test_auto_sync_queues_due_feeds_once(db):
+    from sqlalchemy import select
+
+    from app.models import IngestionJob, RegulatoryAuthority
+    from app.workers.worker import schedule_auto_sync
+
+    assert schedule_auto_sync(db) == ["SEBI", "RBI alerts"]  # never synced -> due; RBI only as alerts
+    db.commit()
+    assert schedule_auto_sync(db) == []  # just attempted -> not due again until the interval passes
+    jobs = db.scalars(select(IngestionJob).where(IngestionJob.job_type == "discover")).all()
+    assert db.scalar(select(IngestionJob).where(IngestionJob.job_type == "rbi_alerts")) is not None
+    sebi = db.scalar(select(RegulatoryAuthority).where(RegulatoryAuthority.code == "SEBI"))
+    assert len(jobs) == 1 and jobs[0].authority_id == sebi.id and jobs[0].payload["auto"] is True
+
+
+def test_watch_folder_imports_pdf_and_matches_rbi_alert(db, tmp_path, monkeypatch):
+    import os
+
+    from sqlalchemy import select
+
+    from app.core.config import get_settings
+    from app.ingestion.manual import ALERT, AWAITING, pending_alerts, scan_watch_folder
+    from app.models import IngestionJob, RegulatoryAuthority
+    from app.workers import queue
+    from tests.fixtures import pa_direction_v1
+
+    monkeypatch.setattr(get_settings(), "watch_folder", tmp_path)
+    rbi = db.scalar(select(RegulatoryAuthority).where(RegulatoryAuthority.code == "RBI"))
+    alert = queue.enqueue(db, ALERT, authority_id=rbi.id, source_url="https://rbi.org.in/Scripts/NotificationUser.aspx?Id=1",
+                          payload={"title": "Synthetic circular", "published": "2099-01-02", "document_type": "circular",
+                                   "pdf_url": "https://rbidocs.rbi.org.in/rdocs/notification/PDFs/NTABC123.PDF"})
+    alert.status = AWAITING
+    db.commit()
+    assert [a["file_name"] for a in pending_alerts(db)] == ["NTABC123.PDF"]
+
+    scan_watch_folder(db)  # creates RBI/ SEBI/ IRDAI/
+    pdf = tmp_path / "RBI" / "ntabc123 (1).pdf"  # Chrome's duplicate-download name
+    pdf.write_bytes(pa_direction_v1())
+    (tmp_path / "RBI" / "notes.txt").write_text("ignored")
+    bad = tmp_path / "SEBI" / "fake.pdf"
+    bad.write_bytes(b"not a pdf")
+    old = 1_000_000_000
+    os.utime(pdf, (old, old))
+    os.utime(bad, (old, old))
+
+    assert scan_watch_folder(db) == ["RBI/ntabc123 (1).pdf"]
+    db.commit()
+    job = db.scalar(select(IngestionJob).where(IngestionJob.job_type == "ingest_upload"))
+    assert job.organization_id is None and job.payload["title"] == "Synthetic circular"
+    assert job.payload["source_url"].endswith("Id=1") and job.payload["publication_date"] == "2099-01-02"
+    assert (tmp_path / "RBI" / "imported" / "ntabc123 (1).pdf").exists()
+    assert (tmp_path / "SEBI" / "rejected" / "fake.pdf.reason.txt").exists()
+    assert (tmp_path / "RBI" / "notes.txt").exists()
+    assert pending_alerts(db) == []  # the alert is resolved by the import
+
+
+def test_title_extraction_handles_rbi_layouts():
+    from app.ingestion.metadata import _guess_title
+
+    wrapped = ("भारतीय रिज़र्व बैंक\nRESERVE BANK OF INDIA\nRBI/CEPD/2025-26/381\nJanuary 14, 2026\n\n"
+               "Reserve Bank of India (Commercial Banks - Internal Ombudsman) Directions, \n2026\n\nIn exercise of ...")
+    assert _guess_title(wrapped, None) == \
+        "Reserve Bank of India (Commercial Banks - Internal Ombudsman) Directions, 2026"
+    nested = ("RESERVE BANK OF INDIA\nApril 30, 2026\n\nReserve Bank of India [Disbursement of Government Pension by "
+              "Agency Banks \n(ABs)] Directions, 2026 (Updated as on June 24, 2026)\n\nTable of Contents")
+    assert _guess_title(nested, None) == ("Reserve Bank of India [Disbursement of Government Pension by Agency Banks "
+                                          "(ABs)] Directions, 2026 (Updated as on June 24, 2026)")
+    self_named = ("RESERVE BANK OF INDIA\nIndex\nShort Title and Commencement\n\n(a) These Directions shall be called "
+                  "the \u201cDigital Payments - E-mandate \nFramework, 2026\u201d.")
+    assert _guess_title(self_named, None) == "Digital Payments - E-mandate Framework, 2026"
+    salutation = ("RESERVE BANK OF INDIA\nJuly 2, 2018\nThe Chairman / Managing Director\nAll Nationalized banks\n\n"
+                  "Dear Sir/Madam,\n\nMaster Directions on Relief/Savings Bonds \n \nThe rules and regulations ...")
+    assert _guess_title(salutation, None) == "Master Directions on Relief/Savings Bonds"
+
+
+def test_refresh_metadata_fixes_titles_and_topics(make_user, db, capsys):
+    from sqlalchemy import select
+
+    from app.cli import refresh_metadata
+    from app.models import IngestionJob, RegulatoryDocument
+
+    api, _ = make_user()
+    upload(api, pa_direction_v1())
+    doc = db.scalar(select(RegulatoryDocument))
+    good_title, good_topics = doc.title, list(doc.topics)
+    doc.title, doc.topics = "Directions, 2026", ["insurance"]  # what the old extractor might have produced
+    db.commit()
+    refresh_metadata("RBI")
+    db.expire_all()
+    doc = db.get(RegulatoryDocument, doc.id)
+    assert doc.title == good_title and doc.topics == good_topics
+    assert db.scalar(select(IngestionJob).where(IngestionJob.job_type == "reindex")) is not None
+    assert "titles on 1 document" in capsys.readouterr().out

@@ -10,7 +10,7 @@ import signal
 import socket
 import time
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
@@ -19,6 +19,7 @@ from app.core.db import get_sessionmaker
 from app.core.logging import configure_logging, get_logger
 from app.core.metrics import metrics
 from app.graph.sync import rebuild_all
+from app.ingestion.manual import ensure_watch_dirs, refresh_rbi_alerts, scan_watch_folder
 from app.ingestion.pipeline import IngestionError, IngestionHints, ingest_pdf
 from app.ingestion.sources import SourceDisabledError, discover, resolve_pdf
 from app.models import DocumentVersion, IngestionJob, RegulatoryAuthority, RegulatoryDocument
@@ -117,6 +118,9 @@ def process(db, job: IngestionJob, fetcher: SafeFetcher) -> None:
             queue.complete(db, job, "duplicate" if outcome.status == "duplicate" else "succeeded",
                            result=_jsonable(outcome.__dict__))
 
+        elif job.job_type == "rbi_alerts":
+            queue.complete(db, job, result=refresh_rbi_alerts(db, fetcher, int(job.payload.get("limit", 20))))
+
         elif job.job_type == "graph_rebuild":
             queue.complete(db, job, result=rebuild_all(db))
 
@@ -170,6 +174,40 @@ def run_once(worker_id: str | None = None, fetcher: SafeFetcher | None = None) -
         db.close()
 
 
+def schedule_auto_sync(db) -> list[str]:
+    """Queue a discovery job for each auto-sync regulator whose last sync is older than the interval."""
+    from app.ingestion.sources import SOURCES
+
+    s = get_settings()
+    if s.auto_sync_hours <= 0:
+        return []
+    due = datetime.now(UTC) - timedelta(hours=s.auto_sync_hours)
+    queued = []
+    for code in s.auto_sync_authorities:
+        if not SOURCES.get(code, {}).get("automated"):
+            continue
+        a = db.scalar(select(RegulatoryAuthority).where(RegulatoryAuthority.code == code))
+        if a is None or (a.last_synced_at is not None and a.last_synced_at > due):
+            continue
+        pending = db.scalar(select(IngestionJob.id).where(
+            IngestionJob.job_type == "discover", IngestionJob.authority_id == a.id,
+            IngestionJob.status.in_(["queued", "running"])).limit(1))
+        if pending:
+            continue
+        queue.enqueue(db, "discover", authority_id=a.id, payload={"limit": s.auto_sync_limit, "auto": True})
+        a.last_synced_at = datetime.now(UTC)  # marks the attempt, so a failing source is not retried every minute
+        queued.append(code)
+    if s.rbi_alerts and "RBI" not in s.auto_sync_authorities:
+        rbi = db.scalar(select(RegulatoryAuthority).where(RegulatoryAuthority.code == "RBI"))
+        pending = db.scalar(select(IngestionJob.id).where(
+            IngestionJob.job_type == "rbi_alerts", IngestionJob.status.in_(["queued", "running"])).limit(1))
+        if rbi is not None and not pending and (rbi.last_synced_at is None or rbi.last_synced_at <= due):
+            queue.enqueue(db, "rbi_alerts", authority_id=rbi.id, payload={"limit": s.auto_sync_limit})
+            rbi.last_synced_at = datetime.now(UTC)
+            queued.append("RBI alerts")
+    return queued
+
+
 def main() -> None:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
@@ -180,15 +218,37 @@ def main() -> None:
     log.info("worker_started", worker_id=worker_id)
     if settings.environment != "test":
         warm_models(include_reranker=False)  # ingestion needs only the embedder
-    last_reclaim = 0.0
+    last_reclaim = last_scan = 0.0
+    folder = ensure_watch_dirs()
+    if folder:
+        log.info("watch_folder_enabled", path=str(folder))
     while _running:
+        if folder and time.monotonic() - last_scan > 10:
+            db = get_sessionmaker()()
+            try:
+                found = scan_watch_folder(db)
+                db.commit()
+                if found:
+                    log.info("watch_folder_queued", files=found)
+            except Exception:
+                db.rollback()
+                log.exception("watch_folder_error")
+            finally:
+                db.close()
+            last_scan = time.monotonic()
         if time.monotonic() - last_reclaim > 60:
             db = get_sessionmaker()()
             try:
                 n = queue.reclaim_stale(db)
+                synced = schedule_auto_sync(db)
                 db.commit()
                 if n:
                     log.warning("reclaimed_stale_jobs", count=n)
+                if synced:
+                    log.info("auto_sync_queued", authorities=synced)
+            except Exception:
+                db.rollback()
+                log.exception("auto_sync_error")
             finally:
                 db.close()
             last_reclaim = time.monotonic()

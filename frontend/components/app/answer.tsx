@@ -1,7 +1,6 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, CircleHelp, ExternalLink, FileText, Lightbulb, Quote, ShieldAlert, Sparkles } from "lucide-react";
-import Link from "next/link";
 import { Fragment } from "react";
 
 import { AuthorityBadge, StatusBadge, Tag } from "@/components/shared/badges";
@@ -140,9 +139,9 @@ export function SourceCard({ s, active, id }: { s: Citation; active?: boolean; i
       <p className="mt-2 line-clamp-4 text-xs leading-relaxed text-foreground/75">{s.excerpt}</p>
       {s.injection_flag && <p className="mt-1.5 text-[11px] text-warning">Contains instruction-like text; treated as data only.</p>}
       <div className="mt-2 flex gap-3 text-xs">
-        <Link href={`/app/explorer/${s.document_id}?chunk=${s.chunk_id}`} className="inline-flex items-center gap-1 text-primary hover:underline">
-          <FileText className="size-3" /> Open in document
-        </Link>
+        <a href={`/api/documents/${s.document_id}/versions/${s.version_id}/download`} className="inline-flex items-center gap-1 text-primary hover:underline">
+          <FileText className="size-3" /> Download PDF{s.page_start ? ` (p. ${s.page_start})` : ""}
+        </a>
         {s.source_url && (
           <a href={s.source_url} target="_blank" rel="noopener noreferrer nofollow" className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground">
             Official source <ExternalLink className="size-3" />

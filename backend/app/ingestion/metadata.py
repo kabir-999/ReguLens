@@ -59,10 +59,22 @@ TOPIC_TAXONOMY: dict[str, list[str]] = {
     "data_localisation": ["storage of payment system data", "data localisation", "data localization"],
     "upi_payments": ["unified payments interface", "upi", "prepaid payment instrument", "ppi"],
     "nbfc_regulation": ["non-banking financial compan", "nbfc", "scale based regulation"],
-    "securities_markets": ["stock exchange", "depositor", "mutual fund", "portfolio manager", "investment adviser"],
+    "securities_markets": ["stock exchange", "depository participant", "depositories", "mutual fund", "portfolio manager", "investment adviser"],
     "insurance": ["insurer", "insurance intermediar", "policyholder", "corporate agent"],
     "fraud_risk": ["fraud risk", "frauds", "early warning signal"],
     "reporting": ["reporting requirement", "submit a report", "returns", "disclosure"],
+    "interest_rates": ["interest rate on advances", "interest rates on advances", "interest rate on deposits",
+                       "interest rates on deposits", "external benchmark", "floating rate", "penal charges"],
+    "cards_atm": ["debit card", "credit card", "automated teller machine", "atm", "point of sale",
+                  "card-based", "card transaction", "white label atm"],
+    "authentication": ["additional factor of authentication", "authentication mechanism", "two-factor authentication"],
+    "recurring_payments": ["e-mandate", "recurring transaction", "standing instruction"],
+    "payment_systems": ["payment system operator", "payment system provider", "bharat bill payment",
+                        "authorisation to operate", "payment and settlement systems act"],
+    "government_business": ["agency bank", "agency commission", "government business", "government pension",
+                            "savings bonds", "relief bonds"],
+    "it_governance": ["it governance", "information technology", "it risk", "it outsourcing"],
+    "treasury_markets": ["interest rate derivative", "primary dealer", "government securities", "money market"],
 }
 
 ENTITY_TAXONOMY: dict[str, list[str]] = {
@@ -185,7 +197,43 @@ def _header_block(first_page: str) -> str:
     return first_page[: m.start()] if m else first_page[:600]
 
 
+# A named instrument, possibly wrapped across lines:
+# "Reserve Bank of India (Commercial Banks - Internal Ombudsman) Directions, 2026 (Updated as on ...)"
+_INSTRUMENT_RE = re.compile(
+    r"(?:Master\s+Directions?\s*[-–—:]\s*)?Reserve\s+Bank\s+of\s+India\s*[(\[](?:[^()\[\]]|\([^()]*\)){3,300}[)\]]"
+    r"(?:\s+(?:Second|Third|Fourth|Fifth)?\s*Amendment)?\s+Directions?,\s*\d{4}"
+    r"(?:\s*\(Updated\s+as\s+on\s+[^)]{4,40}\))?", re.I)
+# "These Directions shall be called the “Digital Payments - E-mandate Framework, 2026”."
+_SELF_NAMED_RE = re.compile(r"shall\s+be\s+called\s+(?:the\s+)?[\"“‘']([^\"”’']{8,300})[\"”’']", re.I)
+_NOT_TITLE_START = re.compile(r"^(?:\d+[.)]|please|in\s+exercise|reference|as\s+you|we\s+|the\s+reserve|it\s+has|kindly)", re.I)
+
+
+def _title_after_salutation(first_page: str) -> str | None:
+    """RBI circulars put the subject in a short block right after "Madam / Dear Sir,"."""
+    m = re.search(r"^\s*(?:madam|dear\s+sir)[^\n]*\n", first_page, re.I | re.M)
+    if not m:
+        return None
+    for block in re.split(r"\n\s*\n", first_page[m.end():])[:3]:
+        text = " ".join(block.split())
+        if not text:
+            continue
+        if 10 <= len(text) <= 300 and not _NOT_TITLE_START.match(text) and not text.endswith((".", ":")):
+            return text
+        return None
+    return None
+
+
 def _guess_title(first_page: str, number: str | None) -> str | None:
+    flat = " ".join(first_page.split())
+    m = _INSTRUMENT_RE.search(flat)
+    if m:
+        return m.group(0)[:500]
+    m = _SELF_NAMED_RE.search(flat)
+    if m:
+        return m.group(1).strip()[:500]
+    after = _title_after_salutation(first_page)
+    if after:
+        return after[:500]
     lines = [ln.strip() for ln in first_page.splitlines() if ln.strip()]
     skip = re.compile(
         r"^(reserve bank of india|securities and exchange board|insurance regulatory|www\.|tel|fax|email|"
@@ -203,19 +251,30 @@ def _guess_title(first_page: str, number: str | None) -> str | None:
                 return " ".join(cand)[-500:]
     for ln in lines[:25]:
         if 15 <= len(ln) <= 300 and not skip.match(ln) and (number is None or number not in ln):
-            if sum(ch.isalpha() for ch in ln) / max(len(ln), 1) > 0.6:
+            latin = sum(ch.isascii() and ch.isalpha() for ch in ln)
+            if latin / max(len(ln), 1) > 0.6:  # skips the Hindi letterhead
                 return ln[:500]
     return None
 
 
-def _match_taxonomy(text: str, taxonomy: dict[str, list[str]], min_hits: int = 1) -> list[str]:
+def _term_re(term: str) -> re.Pattern[str]:
+    # Whole words, so "upi" does not match "occupied" nor "ppi" "shipping". Terms ending in a
+    # partial word ("non-banking financial compan") stay open at the end to match its forms.
+    end = r"\b" if len(term) <= 5 or term[-1] in "sdy" else ""
+    return re.compile(r"\b" + re.escape(term) + end)
+
+
+def _match_taxonomy(text: str, taxonomy: dict[str, list[str]], min_hits: int = 1, limit: int = 6) -> list[str]:
     low = text.lower()
     out = []
     for key, terms in taxonomy.items():
-        hits = sum(low.count(t) for t in terms)
+        hits = sum(len(_term_re(t).findall(low)) for t in terms)
         if hits >= min_hits:
             out.append((key, hits))
-    return [k for k, _ in sorted(out, key=lambda x: -x[1])][:8]
+    ranked = sorted(out, key=lambda x: -x[1])
+    # Keep the dominant topics: a passing mention next to a document's real subject is noise.
+    top = ranked[0][1] if ranked else 0
+    return [k for k, h in ranked if h >= max(min_hits, top * 0.1)][:limit]
 
 
 def extract_metadata(pages: list[tuple[int, str]], hint_title: str | None = None) -> DocMetadata:

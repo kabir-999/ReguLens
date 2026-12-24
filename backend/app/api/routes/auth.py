@@ -95,10 +95,17 @@ def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)) -> d
         # Avoid account enumeration: respond identically; record the attempt in the audit log.
         audit(db, "signup_existing_email", actor_id=existing.id, ip=ip, severity="warning")
         db.commit()
+        if not get_settings().require_email_verification:
+            return {"message": "Account created. You can now sign in.", "verification_required": False}
         return {"message": "Account created. Check your email to verify your address."}
     user, token = svc.create_user_with_org(db, body.full_name, body.email, body.password, body.organization_name)
+    verify = get_settings().require_email_verification
+    if not verify:
+        user.email_verified_at = datetime.now(UTC)
     audit(db, "user_signup", actor_id=user.id, ip=ip, target_type="user", target_id=user.id)
     db.commit()
+    if not verify:
+        return {"message": "Account created. You can now sign in.", "verification_required": False}
     verification_email(user.email, user.full_name, token)
     return {"message": "Account created. Check your email to verify your address."}
 

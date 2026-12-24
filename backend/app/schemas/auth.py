@@ -13,7 +13,7 @@ class SignupIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     full_name: str = Field(min_length=1, max_length=200)
     email: EmailStr
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=6, max_length=256)
     organization_name: str = Field(min_length=2, max_length=200)
 
     @field_validator("full_name", "organization_name")
@@ -42,13 +42,13 @@ class TokenIn(BaseModel):
 
 
 class ResetPasswordIn(TokenIn):
-    password: str = Field(min_length=12, max_length=256)
+    password: str = Field(min_length=6, max_length=256)
 
 
 class ChangePasswordIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     current_password: str = Field(min_length=1, max_length=256)
-    new_password: str = Field(min_length=12, max_length=256)
+    new_password: str = Field(min_length=6, max_length=256)
 
 
 class SwitchOrgIn(BaseModel):

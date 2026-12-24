@@ -67,7 +67,7 @@ describe("AnswerCard", () => {
 describe("SourceCard", () => {
   it("links to the cited passage and the official source with safe rel attributes", () => {
     render(<SourceCard s={source} />);
-    expect(screen.getByRole("link", { name: /Open in document/ })).toHaveAttribute("href", "/app/explorer/d1?chunk=c1");
+    expect(screen.getByRole("link", { name: /Download PDF/ })).toHaveAttribute("href", "/api/documents/d1/versions/v1/download");
     const official = screen.getByRole("link", { name: /Official source/ });
     expect(official).toHaveAttribute("target", "_blank");
     expect(official.getAttribute("rel")).toContain("noopener");

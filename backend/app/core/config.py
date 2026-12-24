@@ -84,7 +84,8 @@ class Settings(BaseSettings):
     email_verification_ttl_hours: int = 24
     login_max_failures: int = 8
     login_lockout_minutes: int = 15
-    require_email_verification: bool = True
+    # Off: new accounts can sign in straight away, no verification email is sent.
+    require_email_verification: bool = False
 
     # --- HTTP security ---------------------------------------------------
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
@@ -125,6 +126,16 @@ class Settings(BaseSettings):
     ingestion_timeout_seconds: float = 45.0
     ocr_enabled: bool = True
     worker_poll_seconds: float = 2.0
+    # Automatic sync: the worker checks these regulators' official feeds every N hours and indexes
+    # new documents into the shared corpus. 0 disables. RBI is off by default: its PDF host answers
+    # automated clients with a bot challenge, which ReguLens does not bypass.
+    auto_sync_hours: float = 6.0
+    auto_sync_authorities: list[str] = Field(default_factory=lambda: ["SEBI"])
+    auto_sync_limit: int = 30
+    # RBI alerts: list new RBI circulars (with official PDF links) in the chat for manual download.
+    rbi_alerts: bool = True
+    # Watch folder: PDFs saved under <folder>/RBI, /SEBI or /IRDAI are indexed automatically. Unset = off.
+    watch_folder: Path | None = None
     worker_stale_lock_minutes: int = 30
 
     @field_validator("cors_origins", "trusted_hosts", "ingestion_allowed_hosts", mode="before")

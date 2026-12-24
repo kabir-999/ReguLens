@@ -86,6 +86,44 @@ def reindex_all() -> None:
         db.close()
 
 
+def refresh_metadata(authority: str | None = None) -> None:
+    """Re-extract titles and topics from each stored PDF (after improving the extractors), then
+    queue a re-embed for documents whose title changed, since titles are part of the embedded text.
+    Titles that came from a regulator feed (documents with a source URL) are kept."""
+    from sqlalchemy import select
+
+    from app.ingestion.metadata import extract_metadata
+    from app.ingestion.pdf import extract_pdf
+    from app.models import DocumentVersion, RegulatoryAuthority, RegulatoryDocument
+    from app.security.uploads import resolve_storage_path
+    from app.workers.queue import enqueue
+
+    db = get_sessionmaker()()
+    try:
+        stmt = select(RegulatoryDocument).join(RegulatoryAuthority)
+        if authority:
+            stmt = stmt.where(RegulatoryAuthority.code == authority)
+        retitled = retagged = 0
+        for doc in db.scalars(stmt).all():
+            v = db.get(DocumentVersion, doc.current_version_id) if doc.current_version_id else None
+            if v is None or v.status != "indexed":
+                continue
+            pages = [(p.number, p.text) for p in extract_pdf(resolve_storage_path(v.storage_path).read_bytes()).pages]
+            meta = extract_metadata(pages)
+            if meta.topics != (doc.topics or []):
+                doc.topics = meta.topics
+                retagged += 1
+            if meta.title and meta.title != doc.title and not doc.source_url:  # feed titles are authoritative
+                doc.title = meta.title[:1000]
+                enqueue(db, "reindex", payload={"version_id": str(v.id)})
+                retitled += 1
+        db.commit()
+        print(f"Updated topics on {retagged} and titles on {retitled} document(s); queued {retitled} re-embed job(s).")
+        print("Run 'python -m app.cli rebuild-graph' afterwards to refresh topic links in the graph.")
+    finally:
+        db.close()
+
+
 def rebuild_graph(app_role: str = "regulens_app") -> None:
     """Create the graph if missing, re-project every document, and grant the runtime role access.
 
@@ -132,9 +170,12 @@ def main(argv: list[str] | None = None) -> None:
         sub.add_parser(name).add_argument("--email", required=True)
     sub.add_parser("reindex-all")
     sub.add_parser("rebuild-graph")
+    sub.add_parser("refresh-metadata").add_argument("--authority", choices=["RBI", "SEBI", "IRDAI"])
     a = p.parse_args(argv)
     if a.cmd == "reindex-all":
         reindex_all()
+    elif a.cmd == "refresh-metadata":
+        refresh_metadata(a.authority)
     elif a.cmd == "rebuild-graph":
         rebuild_graph()
     elif a.cmd == "create-superadmin":

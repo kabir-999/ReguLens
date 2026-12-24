@@ -109,3 +109,53 @@ def delete(inv_id: str, auth: AuthContext = Depends(require("assistant.use")), d
     db.delete(inv)
     db.commit()
     return {"message": "Deleted"}
+
+
+TOPIC_LABELS = {
+    "payment_aggregators": "Payment aggregators & gateways", "kyc_aml": "KYC & anti-money laundering",
+    "digital_lending": "Digital lending", "escrow": "Escrow & nodal accounts", "cybersecurity": "Cyber security",
+    "outsourcing": "Outsourcing", "capital_adequacy": "Capital adequacy", "governance": "Governance & board",
+    "customer_protection": "Customer protection & grievances", "data_localisation": "Payment data storage",
+    "upi_payments": "UPI & prepaid instruments", "nbfc_regulation": "NBFC regulation",
+    "securities_markets": "Securities markets", "insurance": "Insurance", "fraud_risk": "Fraud risk",
+    "reporting": "Reporting & disclosures", "interest_rates": "Interest rates on loans & deposits",
+    "cards_atm": "Cards, ATMs & PoS", "authentication": "Payment authentication",
+    "recurring_payments": "E-mandates & recurring payments", "payment_systems": "Payment system operators",
+    "government_business": "Government business & bonds", "it_governance": "IT governance & risk",
+    "treasury_markets": "Treasury & derivatives",
+}
+
+
+@router.get("/coverage")
+def coverage(auth: AuthContext = Depends(require("assistant.use")), db: Session = Depends(get_db)) -> dict:
+    """What the assistant can answer from: indexed documents per regulator and per topic.
+
+    Topics come from the keyword taxonomy applied at ingestion; suggested questions are fixed
+    templates over those topics, not generated text, so they never assert anything.
+    """
+    from app.api.routes.documents import visible
+    from app.models import DocumentVersion, RegulatoryAuthority, RegulatoryDocument
+
+    rows = db.execute(visible(
+        select(RegulatoryDocument.id, RegulatoryDocument.title, RegulatoryDocument.topics,
+               RegulatoryDocument.publication_date, RegulatoryAuthority.code)
+        .join(RegulatoryAuthority, RegulatoryAuthority.id == RegulatoryDocument.authority_id)
+        .join(DocumentVersion, DocumentVersion.id == RegulatoryDocument.current_version_id)
+        .where(DocumentVersion.status == "indexed"), auth.org_id)).all()
+    authorities: dict[str, int] = {}
+    topics: dict[str, dict] = {}
+    for _id, title, doc_topics, published, code in rows:
+        authorities[code] = authorities.get(code, 0) + 1
+        for t in doc_topics or []:
+            e = topics.setdefault(t, {"topic": t, "label": TOPIC_LABELS.get(t, t.replace("_", " ").capitalize()),
+                                      "documents": 0, "authorities": {}, "examples": []})
+            e["documents"] += 1
+            e["authorities"][code] = e["authorities"].get(code, 0) + 1
+            e["examples"].append((published.isoformat() if published else "", title))
+    out = []
+    for e in sorted(topics.values(), key=lambda x: -x["documents"]):
+        main = max(e["authorities"], key=e["authorities"].get)
+        e["examples"] = [t for _, t in sorted(e["examples"], reverse=True)[:3]]
+        e["question"] = f"What do the {main} documents say about {e['label'].lower()}?"
+        out.append(e)
+    return {"documents": len(rows), "authorities": authorities, "topics": out}

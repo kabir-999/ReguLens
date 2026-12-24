@@ -276,3 +276,16 @@ def test_research_report_from_conversation(make_user, scripted_llm):
 
 def test_ingestion_worker_noop_when_queue_empty():
     assert run_once("idle") is False
+
+
+def test_coverage_lists_topics_from_visible_indexed_documents(make_user):
+    api, _ = make_user()
+    assert api.get("/api/assistant/coverage").json() == {"documents": 0, "authorities": {}, "topics": []}
+    upload(api, pa_direction_v1())
+    body = api.get("/api/assistant/coverage").json()
+    assert body["documents"] == 1 and body["authorities"] == {"RBI": 1}
+    pa = next(t for t in body["topics"] if t["topic"] == "payment_aggregators")
+    assert pa["label"] == "Payment aggregators & gateways" and pa["documents"] == 1
+    assert pa["question"] == "What do the RBI documents say about payment aggregators & gateways?"
+    other, _ = make_user(email="other@example.com", org="Other Org")
+    assert other.get("/api/assistant/coverage").json()["documents"] == 0  # private uploads stay private

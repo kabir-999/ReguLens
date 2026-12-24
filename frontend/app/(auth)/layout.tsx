@@ -19,8 +19,8 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           <ul className="mt-8 space-y-3 text-sm text-slate-300">
             {[
               "Answers grounded in official regulatory text",
-              "Change detection across versions and amendments",
-              "Human approval before any compliance action is created",
+              "Every claim checked against the cited clause",
+              "Quotes kept separate from explanation",
             ].map((t) => (
               <li key={t} className="flex items-start gap-2">
                 <ShieldCheck className="mt-0.5 size-4 shrink-0 text-indigo-400" aria-hidden />

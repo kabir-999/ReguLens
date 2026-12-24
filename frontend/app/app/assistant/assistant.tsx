@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowUp, Bot, Loader2, MessageSquarePlus, MoreHorizontal, Pencil, PanelRight, Trash2 } from "lucide-react";
+import { ArrowUp, Bell, Bot, Download, Loader2, MessageSquarePlus, MoreHorizontal, Paperclip, Pencil, PanelRight, Trash2 } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -25,13 +25,124 @@ import type { AssistantAnswer, Citation } from "@/types";
 type Msg = { id: string; role: "user" | "assistant"; content: string; structured?: AssistantAnswer | null; created_at: string; pending?: boolean };
 type Conv = { id: string; title: string; created_at: string; messages: Msg[] };
 
-const EXAMPLES = [
-  "What are the relevant RBI requirements for payment aggregators?",
-  "Which regulations discuss escrow account requirements?",
-  "Compare the previous and current requirements for cyber incident reporting.",
-];
 
 const AUTHORITIES = ["RBI", "SEBI", "IRDAI"];
+
+type Topic = { topic: string; label: string; documents: number; authorities: Record<string, number>; examples: string[]; question: string };
+type CoverageData = { documents: number; authorities: Record<string, number>; topics: Topic[] };
+
+/** Home: what the library covers, by regulator and topic. Click a topic to ask about it. */
+function Coverage({ onAsk, busy }: { onAsk: (q: string) => void; busy: boolean }) {
+  const { data } = useSWR<CoverageData>("/api/assistant/coverage", { refreshInterval: 60_000 });
+  if (!data) return <div className="mx-auto mt-6 grid max-w-2xl gap-2 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-20" />)}</div>;
+  if (data.documents === 0) {
+    return <p className="mx-auto mt-6 max-w-md text-sm text-muted-foreground">No documents are indexed yet. Upload a PDF with the paperclip below to get started.</p>;
+  }
+  return (
+    <div className="mx-auto mt-6 max-w-2xl text-left">
+      <p className="text-center text-xs text-muted-foreground">
+        {data.documents} documents indexed ·{" "}
+        {Object.entries(data.authorities).sort((a, b) => b[1] - a[1]).map(([a, n]) => `${a} ${n}`).join(" · ")}
+      </p>
+      <h3 className="mt-5 text-sm font-medium">Topics I can answer</h3>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {data.topics.map((t) => (
+          <button key={t.topic} onClick={() => onAsk(t.question)} disabled={busy} title={t.examples.join("\n")}
+            className="rounded-lg border bg-card px-3 py-2.5 text-left hover:border-primary/40 disabled:opacity-60">
+            <span className="flex items-baseline justify-between gap-2">
+              <span className="text-sm font-medium">{t.label}</span>
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{Object.keys(t.authorities).join("/")} · {t.documents}</span>
+            </span>
+            <span className="mt-0.5 line-clamp-1 block text-xs text-muted-foreground">{t.examples[0]}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+type Job = { status: string; error: string | null; document_id: string | null };
+type RbiAlert = { id: string; title: string; published: string | null; page_url: string; pdf_url: string | null; file_name: string | null };
+
+/**
+ * New RBI circulars not yet in the library. RBI blocks automated PDF downloads, so each links to
+ * the official PDF for a normal browser download; saving it into the watch folder indexes it.
+ */
+function RbiAlerts() {
+  const { data } = useSWR<{ items: RbiAlert[]; watch_folder: string | null }>("/api/alerts/rbi", { refreshInterval: 30_000 });
+  if (!data?.items.length) return null;
+  return (
+    <div className="border-t px-2 py-3" aria-label="New RBI circulars">
+      <p className="flex items-center gap-1.5 px-2 pb-1.5 text-xs font-medium"><Bell className="size-3.5 text-primary" />New RBI circulars ({data.items.length})</p>
+      {data.watch_folder && <p className="px-2 pb-2 text-[11px] leading-snug text-muted-foreground">Download, then save into <span className="break-all font-mono">{data.watch_folder}</span></p>}
+      <ul className="max-h-64 space-y-0.5 overflow-y-auto">
+        {data.items.map((a) => (
+          <li key={a.id}>
+            <a href={a.pdf_url ?? a.page_url} target="_blank" rel="noopener noreferrer" className="flex gap-2 rounded-md px-2 py-1.5 hover:bg-muted/60">
+              <Download className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="line-clamp-2 text-xs">{a.title}</span>
+                {a.published && <span className="block text-[11px] text-muted-foreground">{a.published}</span>}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Paperclip in the composer: pick the issuing authority, then a PDF; it is indexed for this organization. */
+function UploadPdf() {
+  const input = useRef<HTMLInputElement>(null);
+  const [authority, setAuthority] = useState("RBI");
+  const [busy, setBusy] = useState(false);
+
+  const upload = async (file: File) => {
+    setBusy(true);
+    const id = toast.loading(`Uploading ${file.name}…`);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("authority", authority);
+      const { job_id } = await api<{ job_id: string }>("/api/documents/upload", { method: "POST", body: form });
+      toast.loading(`Indexing ${file.name}… this can take a minute`, { id });
+      for (let i = 0; i < 300; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const job = await api<Job>(`/api/documents/jobs/${job_id}`);
+        if (job.status === "succeeded") { toast.success(`${file.name} is ready. Ask away.`, { id }); return; }
+        if (job.status === "failed" || job.status === "dead") throw new Error(job.error || "Indexing failed");
+      }
+      toast.message(`${file.name} is still indexing. It will be searchable once done.`, { id });
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Upload failed", { id });
+    } finally {
+      setBusy(false);
+      if (input.current) input.current.value = "";
+    }
+  };
+
+  return (
+    <>
+      <input ref={input} type="file" accept="application/pdf,.pdf" hidden aria-label="PDF file"
+        onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); }} />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="ghost" size="icon" className="size-8" disabled={busy} aria-label="Upload PDF">
+            {busy ? <Loader2 className="size-4 animate-spin" /> : <Paperclip className="size-4" />}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {AUTHORITIES.map((a) => (
+            <DropdownMenuItem key={a} onSelect={() => { setAuthority(a); setTimeout(() => input.current?.click(), 0); }}>
+              Upload {a} PDF
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+}
 
 export function Assistant() {
   const can = useCan();
@@ -146,6 +257,7 @@ export function Assistant() {
             </div>
           ))}
         </nav>
+        <RbiAlerts />
       </aside>
 
       <section className="flex min-h-0 flex-col">
@@ -163,11 +275,7 @@ export function Assistant() {
                 <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
                   Answers are built only from indexed regulatory text. Quotations are verified; interpretations are labelled. If the sources don&apos;t cover it, the assistant says so.
                 </p>
-                <div className="mx-auto mt-6 grid max-w-xl gap-2">
-                  {EXAMPLES.map((e) => (
-                    <button key={e} onClick={() => ask(e)} disabled={busy} className="rounded-lg border bg-card px-4 py-3 text-left text-sm hover:border-primary/40">{e}</button>
-                  ))}
-                </div>
+                <Coverage onAsk={ask} busy={busy} />
               </div>
             )}
             {messages.map((m) =>
@@ -211,6 +319,7 @@ export function Assistant() {
                 aria-label="Your question"
               />
               <div className="flex items-center gap-1.5 px-1">
+                {can("documents.upload") && <UploadPdf />}
                 {AUTHORITIES.map((a) => (
                   <button key={a} type="button" onClick={() => setAuthorities((s) => (s.includes(a) ? s.filter((x) => x !== a) : [...s, a]))}
                     aria-pressed={authorities.includes(a)}

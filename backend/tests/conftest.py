@@ -18,6 +18,7 @@ import pytest
 
 _TMP = Path(tempfile.mkdtemp(prefix="regulens-test-"))
 os.environ.update({
+    "REQUIRE_EMAIL_VERIFICATION": "true",
     "ENVIRONMENT": "test",
     "SECRET_KEY": "test-secret-key-0123456789abcdefghijklmnop",
     "DATABASE_URL": os.environ.get("TEST_DATABASE_URL",

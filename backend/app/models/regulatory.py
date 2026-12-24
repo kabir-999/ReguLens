@@ -288,10 +288,13 @@ class IngestionJob(UUIDPk, Base):
 
     __table_args__ = (
         CheckConstraint(
-            _in("status", ("queued", "running", "succeeded", "failed", "duplicate", "cancelled")), name="status"
+            _in("status", ("queued", "running", "succeeded", "failed", "duplicate", "cancelled", "awaiting_upload")),
+            name="status",
         ),
         CheckConstraint(
-            _in("job_type", ("discover", "ingest_url", "ingest_upload", "reindex", "graph_rebuild")), name="job_type"
+            _in("job_type", ("discover", "ingest_url", "ingest_upload", "reindex", "graph_rebuild", "rbi_alerts",
+                             "rbi_alert")),
+            name="job_type",
         ),
         Index("ix_jobs_dequeue", "status", "run_after"),
     )

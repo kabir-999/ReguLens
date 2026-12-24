@@ -23,7 +23,8 @@ type Values = z.infer<typeof schema>;
 
 /** Only allow same-site relative redirects (prevents open redirects via ?next=). */
 export function safeNext(next: string | null): string {
-  if (!next || !next.startsWith("/app") || next.startsWith("//") || next.includes("\\")) return "/app";
+  const home = "/app/assistant";
+  if (!next || next.includes("\\") || !(next === home || next.startsWith(`${home}?`) || next.startsWith(`${home}/`))) return home;
   return next;
 }
 
@@ -65,6 +66,11 @@ export function LoginForm() {
       <h1 className="text-2xl font-semibold tracking-tight">Welcome back</h1>
       <p className="mt-1 text-sm text-muted-foreground">Sign in to your ReguLens workspace.</p>
       <form onSubmit={handleSubmit(onSubmit)} className="mt-8 space-y-4" noValidate>
+        {params.get("created") === "1" && (
+          <p className="rounded-md border border-success/30 bg-success/5 px-3 py-2 text-sm text-success">
+            Account created. Sign in to start chatting.
+          </p>
+        )}
         {params.get("reset") === "1" && (
           <p className="rounded-md border border-success/30 bg-success/5 px-3 py-2 text-sm text-success">
             Password updated. Sign in with your new password.

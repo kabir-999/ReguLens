@@ -59,11 +59,12 @@ async function csrf(api: APIRequestContext): Promise<string> {
   return ((await r.json()) as { csrf_token: string }).csrf_token;
 }
 
-/** Create and verify an account through the public API (used for secondary users). */
+/** Create (and, if the server requires it, verify) an account through the public API. */
 export async function signupAndVerifyViaApi(api: APIRequestContext, name: string, email: string, org: string) {
   let token = await csrf(api);
   const s = await api.post("/api/auth/signup", { data: { full_name: name, email, password: PASSWORD, organization_name: org }, headers: { "X-CSRF-Token": token } });
   expect(s.status()).toBe(201);
+  if ((await s.json()).verification_required === false) return;
   const link = await linkFromOutbox(email, "verify-email");
   token = await csrf(api);
   const v = await api.post("/api/auth/verify-email", { data: { token: new URL(link, "http://x").searchParams.get("token") }, headers: { "X-CSRF-Token": token } });
