@@ -1,6 +1,8 @@
 "use client";
 
 import { LogOut } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 import { useMe } from "@/components/app/me-context";
 import { Logo } from "@/components/shared/logo";
@@ -15,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]?.toUpperCase()).join("") || "U";
@@ -50,21 +53,39 @@ function UserMenu() {
   );
 }
 
-/** Minimal shell for the chatbot-only app: logo, theme toggle and account menu. */
+const TABS = [
+  { href: "/app", label: "Home" },
+  { href: "/app/assistant", label: "Chat" },
+];
+
+/** Minimal shell: logo, Home / Chat tabs, theme toggle and account menu. Pages own their layout below. */
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className="flex h-screen flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-card focus:px-3 focus:py-2">
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b bg-background/85 px-4 backdrop-blur sm:px-6">
-        <Logo href="/app/assistant" />
-        <div className="ml-auto flex items-center gap-1">
+      <header className="z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-card/80 px-4 backdrop-blur-xl">
+        <Logo href="/app" />
+        <nav className="flex rounded-lg bg-muted p-0.5" aria-label="Main">
+          {TABS.map((t) => {
+            const active = t.href === "/app" ? pathname === "/app" : pathname.startsWith(t.href);
+            return (
+              <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}
+                className={cn("rounded-md px-4 py-1 text-[13px] font-medium transition-colors",
+                  active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                {t.label}
+              </Link>
+            );
+          })}
+        </nav>
+        <div className="flex items-center justify-end gap-1">
           <ThemeToggle />
           <UserMenu />
         </div>
       </header>
-      <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+      <main id="main" className="min-h-0 flex-1 overflow-y-auto">
         {children}
       </main>
     </div>

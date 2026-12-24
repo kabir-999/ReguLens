@@ -36,8 +36,11 @@ test.describe.serial("ReguLens chatbot journey", () => {
       await expect(page.getByText("Account created. Sign in to start chatting.")).toBeVisible();
     });
 
-    await test.step("3. Log in lands in the chat", async () => {
+    await test.step("3. Log in lands on home; Begin chat opens the chat", async () => {
       await login(page, user.email);
+      await expect(page).toHaveURL(/\/app$/);
+      await expect(page.getByRole("heading", { name: "What I can answer" })).toBeVisible();
+      await page.getByRole("link", { name: "Begin chat" }).click();
       await expect(page).toHaveURL(/\/app\/assistant/);
       await expect(page.getByLabel("Your question")).toBeVisible();
     });
@@ -55,24 +58,31 @@ test.describe.serial("ReguLens chatbot journey", () => {
     await test.step("5. Ask a question", async () => {
       await page.getByLabel("Your question").fill("What is the minimum net worth requirement for payment aggregators at the time of application?");
       await page.getByRole("button", { name: "Send" }).click();
-      await expect(page.getByText(/not legal or compliance advice/).first()).toBeVisible({ timeout: 300_000 });
+      await expect(page.getByText("Sources", { exact: true }).first()).toBeVisible({ timeout: 300_000 });
+      await expect(page.getByText(/Uncertainty/)).toHaveCount(0); // checking details stay folded away
     });
 
-    await test.step("6. Answer cites its sources", async () => {
-      const sources = page.getByRole("complementary", { name: "Sources" });
-      await expect(sources.getByText(/Payment Aggregators/).first()).toBeVisible();
-      await expect(sources.getByText(/Rs 15 crore/).first()).toBeVisible();
-      const download = sources.getByRole("link", { name: /Download PDF/ }).first();
-      await expect(download).toHaveAttribute("href", new RegExp(`/api/documents/${documentId}/versions/[0-9a-f-]+/download`));
+    await test.step("6. Sources open the cited page in the viewer", async () => {
+      const source = page.getByRole("button", { name: /Payment Aggregators.*RBI · p\. 1/ }).first();
+      await source.click();
+      const viewer = page.getByLabel("Document viewer").first();
+      await expect(viewer.getByText(/Page 1 of \d+/)).toBeVisible();
+      const img = viewer.getByRole("img", { name: /Page 1 of/ });
+      await expect(img).toHaveAttribute("src", new RegExp(`/api/documents/${documentId}/versions/[0-9a-f-]+/pages/1\\.png\\?zoom=2&chunk=`));
+      const png = await page.request.get((await img.getAttribute("src"))!);
+      expect(png.status()).toBe(200);
+      expect((await png.body()).subarray(1, 4).toString()).toBe("PNG");
+      const download = viewer.getByRole("link", { name: "Download PDF" });
       const pdf = await page.request.get((await download.getAttribute("href"))!);
-      expect(pdf.status()).toBe(200);
       expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+      await viewer.getByRole("button", { name: "Close document" }).click();
+      await expect(page.getByLabel("Document viewer")).toHaveCount(0);
     });
 
-    await test.step("7. Only the chat is reachable", async () => {
-      for (const p of ["/", "/app", "/app/explorer", "/app/tasks"]) {
+    await test.step("7. Only home and the chat are reachable", async () => {
+      for (const p of ["/", "/app/explorer", "/app/tasks"]) {
         await page.goto(p);
-        await expect(page).toHaveURL(/\/app\/assistant/);
+        await expect(page).toHaveURL(/\/app$/);
       }
     });
 

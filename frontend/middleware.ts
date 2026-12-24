@@ -1,12 +1,17 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/** The only signed-in page: the regulatory assistant (chatbot). */
-export const HOME = "/app/assistant";
+/** Signed-in pages: the home page (what the assistant covers) and the chat. */
+export const HOME = "/app";
+export const CHAT = "/app/assistant";
+
+export function isAppPage(pathname: string): boolean {
+  return pathname === HOME || pathname === CHAT || pathname.startsWith(`${CHAT}/`);
+}
 
 /**
- * Routing for the chatbot-only app:
- *   /            -> the assistant when signed in, otherwise /login
- *   /app/...     -> /login when signed out; any page other than the assistant -> the assistant
+ * Routing:
+ *   /            -> home when signed in, otherwise /login
+ *   /app/...     -> /login when signed out; anything but home or the chat -> home
  * This is an optimistic gate on the cookie's presence. The authoritative check is server-side
  * (app/app/layout.tsx -> /api/auth/me) and every API call is independently authorized by the backend.
  */
@@ -22,10 +27,10 @@ export function middleware(req: NextRequest) {
   }
   if (!hasSession) {
     url.pathname = "/login";
-    url.search = `?next=${encodeURIComponent(pathname.startsWith(HOME) ? pathname + search : HOME)}`;
+    url.search = `?next=${encodeURIComponent(isAppPage(pathname) ? pathname + search : HOME)}`;
     return NextResponse.redirect(url);
   }
-  if (pathname !== HOME && !pathname.startsWith(`${HOME}/`)) {
+  if (!isAppPage(pathname)) {
     url.pathname = HOME;
     return NextResponse.redirect(url);
   }

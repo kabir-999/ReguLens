@@ -347,3 +347,25 @@ def test_refresh_metadata_fixes_titles_and_topics(make_user, db, capsys):
     assert doc.title == good_title and doc.topics == good_topics
     assert db.scalar(select(IngestionJob).where(IngestionJob.job_type == "reindex")) is not None
     assert "titles on 1 document" in capsys.readouterr().out
+
+
+def test_document_viewer_renders_highlighted_page_for_visible_documents(make_user, db):
+    from sqlalchemy import select
+
+    from app.models import DocumentChunk, RegulatoryDocument
+
+    api, _ = make_user()
+    upload(api, pa_direction_v1())
+    doc = db.scalar(select(RegulatoryDocument))
+    chunk = db.scalar(select(DocumentChunk).where(DocumentChunk.document_id == doc.id).order_by(DocumentChunk.chunk_index))
+    base = f"/api/documents/{doc.id}/versions/{chunk.version_id}"
+    info = api.get(f"{base}/viewer").json()
+    assert info["page_count"] >= 1 and info["title"] == doc.title and info["download_url"].endswith("/download")
+    plain = api.get(f"{base}/pages/1.png")
+    lit = api.get(f"{base}/pages/1.png", params={"chunk": str(chunk.id)})
+    assert plain.status_code == lit.status_code == 200 and lit.content[:8] == b"\x89PNG\r\n\x1a\n"
+    assert plain.content != lit.content  # the cited passage is highlighted
+    assert api.get(f"{base}/pages/999.png").status_code == 404
+    other, _ = make_user(email="viewer-other@example.com", org="Other Org")
+    assert other.get(f"{base}/viewer").status_code == 404
+    assert other.get(f"{base}/pages/1.png").status_code == 404

@@ -267,6 +267,24 @@ class HybridRetriever:
         return out
 
 
+def expand_with_following(db, evidence: list[Evidence], top: int = 5, max_chars: int = 4500) -> list[Evidence]:
+    """Append the next chunk of the same document version to the top passages, so clauses split
+    across a chunk boundary (lists, tables, "as set out below") reach the model whole. Citations
+    still point at the retrieved chunk; page_end widens to cover the added text."""
+    for e in evidence[:top]:
+        cur = db.get(DocumentChunk, e.chunk_id)
+        if cur is None:
+            continue
+        nxt = db.scalar(select(DocumentChunk).where(DocumentChunk.version_id == cur.version_id,
+                                                     DocumentChunk.chunk_index == cur.chunk_index + 1))
+        if nxt is None or len(e.text) + len(nxt.text) > max_chars:
+            continue
+        e.text = f"{e.text}\n{nxt.text}"
+        if nxt.page_end and (e.page_end or 0) < nxt.page_end:
+            e.page_end = nxt.page_end
+    return evidence
+
+
 def assemble_context(evidence: list[Evidence], token_budget: int) -> tuple[list[Evidence], int]:
     """Keep evidence in rank order until the token budget is reached."""
     kept, used = [], 0

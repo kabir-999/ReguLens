@@ -5,15 +5,18 @@ import { passwordProblems } from "@/components/shared/password-input";
 
 describe("safeNext (open-redirect protection)", () => {
   it.each([
-    [null, "/app/assistant"],
+    [null, "/app"],
+    ["/app", "/app"],
+    ["/app/assistant", "/app/assistant"],
     ["/app/assistant?c=123", "/app/assistant?c=123"],
-    ["/app/tasks?status=open", "/app/assistant"],
-    ["https://evil.example", "/app/assistant"],
-    ["//evil.example/app/assistant", "/app/assistant"],
-    ["/\\evil.example", "/app/assistant"],
-    ["/login", "/app/assistant"],
-    ["/app/assistant\\@evil", "/app/assistant"],
-    ["/app/assistantx", "/app/assistant"],
+    ["/app/tasks?status=open", "/app"],
+    ["https://evil.example", "/app"],
+    ["//evil.example/app/assistant", "/app"],
+    ["/\\evil.example", "/app"],
+    ["/login", "/app"],
+    ["/app/assistant\\@evil", "/app"],
+    ["/app/assistantx", "/app"],
+    ["/appx", "/app"],
   ])("%s -> %s", (input, expected) => {
     expect(safeNext(input)).toBe(expected);
   });

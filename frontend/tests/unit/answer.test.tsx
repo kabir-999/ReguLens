@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AnswerCard, CitedText, SourceCard } from "@/components/app/answer";
+import { AnswerView, CitedText, citedDocuments } from "@/components/app/answer";
 import type { AssistantAnswer, Citation } from "@/types";
 
 const source: Citation = {
@@ -29,6 +29,8 @@ const answer: AssistantAnswer = {
   disclaimer: "ReguLens provides AI-assisted regulatory research for decision support. It is not legal or compliance advice.",
 };
 
+afterEach(cleanup);
+
 describe("CitedText", () => {
   it("turns [S#] markers into citation buttons and flags unknown sources", () => {
     const onCite = vi.fn();
@@ -45,32 +47,42 @@ describe("CitedText", () => {
   });
 });
 
-describe("AnswerCard", () => {
-  it("separates quotations from AI interpretations and shows uncertainty", () => {
-    render(<AnswerCard a={answer} />);
-    expect(screen.getByText("Stated in source")).toBeInTheDocument();
-    expect(screen.getByText("Interpretation (AI-generated)")).toBeInTheDocument();
-    expect(screen.getByText(/“minimum net worth of Rs 15 crore”/)).toBeInTheDocument();
-    expect(screen.getByText("Some claims could not be verified")).toBeInTheDocument();
+describe("AnswerView", () => {
+  it("shows the answer and lists sources by document name and page; clicking opens it", () => {
+    const onOpen = vi.fn();
+    render(<AnswerView a={answer} onOpen={onOpen} />);
+    expect(screen.getByText(/The minimum net worth is Rs 15 crore/)).toBeInTheDocument();
+    const src = screen.getByRole("button", { name: /Guidelines on Payment Aggregators \(Test Fixture\).*RBI · p\. 1/ });
+    fireEvent.click(src);
+    expect(onOpen).toHaveBeenCalledWith(source);
+    fireEvent.click(screen.getByRole("button", { name: "Source S1" }));
+    expect(onOpen).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/minimum net worth of Rs 15 crore”/)).toBeNull(); // no quoted passages inline
+  });
+
+  it("keeps verification details out of the way until asked for", () => {
+    render(<AnswerView a={answer} />);
+    expect(screen.getByText("Partly verified")).toBeInTheDocument();
+    expect(screen.queryByText("The source does not state transition timelines.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "How this was checked" }));
     expect(screen.getByText("The source does not state transition timelines.")).toBeInTheDocument();
     expect(screen.getByText(/“Rs 99 crore” does not appear in the cited sources/)).toBeInTheDocument();
+    expect(screen.getByText(/Interpretation \(AI-generated\)/)).toBeInTheDocument();
     expect(screen.getByText(/not legal or compliance advice/)).toBeInTheDocument();
   });
 
-  it("labels insufficient evidence instead of presenting an answer as verified", () => {
-    render(<AnswerCard a={{ ...answer, mode: "insufficient", claims: [], answer: "The indexed sources do not cover this.", verification: { ...answer.verification, status: "no_claims", explicit_claims: 0, verified_explicit_claims: 0, unsupported_figures: [] } }} />);
-    expect(screen.getByText("Insufficient evidence")).toBeInTheDocument();
-    expect(screen.queryByText(/verified against sources/)).toBeNull();
+  it("says plainly when the documents do not cover the question", () => {
+    render(<AnswerView a={{ ...answer, mode: "insufficient", claims: [], answer: "The indexed sources do not cover this." }} />);
+    expect(screen.getByText("Not covered by the indexed documents")).toBeInTheDocument();
+    expect(screen.queryByText("Verified against sources")).toBeNull();
   });
 });
 
-describe("SourceCard", () => {
-  it("links to the cited passage and the official source with safe rel attributes", () => {
-    render(<SourceCard s={source} />);
-    expect(screen.getByRole("link", { name: /Download PDF/ })).toHaveAttribute("href", "/api/documents/d1/versions/v1/download");
-    const official = screen.getByRole("link", { name: /Official source/ });
-    expect(official).toHaveAttribute("target", "_blank");
-    expect(official.getAttribute("rel")).toContain("noopener");
-    expect(screen.getByText(/Clause 2.1/)).toBeInTheDocument();
+describe("citedDocuments", () => {
+  it("merges passages from one document and skips uncited ones", () => {
+    const docs = citedDocuments([source, { ...source, source_id: "S2", chunk_id: "c2", page_start: 3 }, { ...source, source_id: "S3", document_id: "d2", cited: false }]);
+    expect(docs).toHaveLength(1);
+    expect(docs[0].ids).toEqual(["S1", "S2"]);
+    expect(docs[0].pages).toEqual([1, 3]);
   });
 });

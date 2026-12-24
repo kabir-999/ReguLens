@@ -5,7 +5,7 @@ from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -231,6 +231,87 @@ def download(doc_id: str, version_id: str, auth: AuthContext = Depends(require("
     return FileResponse(path, media_type="application/pdf", filename=f"{safe}-v{v.version_number}.pdf",
                         headers={"Content-Security-Policy": "default-src 'none'; sandbox",
                                  "X-Content-Type-Options": "nosniff"})
+
+
+def _visible_version(db: Session, doc_id: str, version_id: str, org_id) -> tuple[RegulatoryDocument, DocumentVersion]:
+    d = get_visible_document(db, doc_id, org_id)
+    v = db.get(DocumentVersion, parse_uuid(version_id, "version"))
+    if v is None or v.document_id != d.id:
+        raise HTTPException(404, "Version not found")
+    return d, v
+
+
+@router.get("/{doc_id}/versions/{version_id}/viewer")
+def viewer_info(doc_id: str, version_id: str, auth: AuthContext = Depends(require("documents.read")),
+                db: Session = Depends(get_db)) -> dict:
+    """What the in-app document viewer needs: page count and labels."""
+    import fitz
+
+    d, v = _visible_version(db, doc_id, version_id, auth.org_id)
+    path = resolve_storage_path(v.storage_path)
+    if not path.is_file():
+        raise HTTPException(404, "Original file is not available")
+    with fitz.open(path) as pdf:
+        pages = pdf.page_count
+    return {"title": d.title, "authority": d.authority.code, "page_count": pages,
+            "source_url": d.source_url, "version_number": v.version_number,
+            "download_url": f"/api/documents/{d.id}/versions/{v.id}/download"}
+
+
+def _norm_word(w: str) -> str:
+    return "".join(ch for ch in w.lower() if ch.isalnum())
+
+
+def _highlight_rects(page, text: str, n: int = 5) -> list:
+    """Rectangles covering the cited passage: page words that sit inside any run of n words shared
+    with the chunk, merged per line (PDF line breaks and hyphenation defeat plain phrase search)."""
+    import fitz
+
+    cw = [x for x in (_norm_word(w) for w in text.split()) if x]
+    grams = {tuple(cw[i:i + n]) for i in range(len(cw) - n + 1)}
+    words = [w for w in page.get_text("words") if _norm_word(w[4])]
+    norm = [_norm_word(w[4]) for w in words]
+    hit = [False] * len(words)
+    for i in range(len(words) - n + 1):
+        if tuple(norm[i:i + n]) in grams:
+            for j in range(i, i + n):
+                hit[j] = True
+    lines: dict[tuple[int, int], fitz.Rect] = {}
+    for w, h in zip(words, hit, strict=True):
+        if h:
+            key = (w[5], w[6])  # block, line
+            r = fitz.Rect(w[:4])
+            lines[key] = lines[key] | r if key in lines else r
+    return list(lines.values())
+
+
+@router.get("/{doc_id}/versions/{version_id}/pages/{page_no}.png")
+def page_image(doc_id: str, version_id: str, page_no: int, chunk: str | None = Query(None, max_length=40),
+               zoom: float = Query(1.6, ge=0.5, le=3.0), auth: AuthContext = Depends(require("documents.read")),
+               db: Session = Depends(get_db)) -> Response:
+    """Render one page as an image, highlighting the cited chunk if given. The PDF itself never runs
+    in the browser, so its scripts or forms cannot execute."""
+    import fitz
+
+    _d, v = _visible_version(db, doc_id, version_id, auth.org_id)
+    path = resolve_storage_path(v.storage_path)
+    if not path.is_file():
+        raise HTTPException(404, "Original file is not available")
+    with fitz.open(path) as pdf:
+        if not 1 <= page_no <= pdf.page_count:
+            raise HTTPException(404, "Page not found")
+        page = pdf[page_no - 1]
+        if chunk:
+            c = db.get(DocumentChunk, parse_uuid(chunk, "chunk"))
+            if c is None or c.version_id != v.id:
+                raise HTTPException(404, "Passage not found")
+            for r in _highlight_rects(page, c.text):
+                annot = page.add_highlight_annot(r)
+                annot.set_colors(stroke=(1.0, 0.85, 0.2))
+                annot.update(opacity=0.45)
+        png = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), annots=True).tobytes("png")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600",
+                                                          "X-Content-Type-Options": "nosniff"})
 
 
 @router.post("/upload", status_code=202)

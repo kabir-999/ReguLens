@@ -23,9 +23,11 @@ type Values = z.infer<typeof schema>;
 
 /** Only allow same-site relative redirects (prevents open redirects via ?next=). */
 export function safeNext(next: string | null): string {
-  const home = "/app/assistant";
-  if (!next || next.includes("\\") || !(next === home || next.startsWith(`${home}?`) || next.startsWith(`${home}/`))) return home;
-  return next;
+  const home = "/app";
+  const chat = "/app/assistant";
+  if (!next || next.includes("\\")) return home;
+  const path = next.split("?")[0];
+  return path === home || path === chat || path.startsWith(`${chat}/`) ? next : home;
 }
 
 export function LoginForm() {

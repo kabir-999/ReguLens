@@ -19,7 +19,7 @@ from langgraph.graph import END, START, StateGraph
 from app.agents.llm import LLMOutputError, LLMUnavailableError, parse_json
 from app.agents.runtime import AgentContext, BudgetExceededError, DeadlineExceededError, graph_config
 from app.agents.verification import verify_answer
-from app.rag.retriever import HybridRetriever, RetrievalFilters, assemble_context
+from app.rag.retriever import HybridRetriever, RetrievalFilters, assemble_context, expand_with_following
 from app.security.prompt_guard import UNTRUSTED_CONTEXT_RULES, injection_score, wrap_source
 
 DISCLAIMER = ("ReguLens provides AI-assisted regulatory research for decision support. It is not legal or "
@@ -39,11 +39,15 @@ STRICT RULES
    - "suggested_action": a practical next step for a compliance team. Never present as a legal requirement.
 4. Do not invent circular numbers, dates or figures. Copy numbers exactly as they appear.
 5. Never assume one document supersedes another unless a source explicitly says so.
-6. Put open questions in "uncertainties" and anything a professional must confirm in "needs_human_verification".
+6. Give a complete, direct answer: lead with the requirement itself (figures, limits, timelines, who it
+   applies to), then the key conditions. Use short numbered points when there are several requirements.
+   Do not comment on excerpts, formatting or what the sources do not show unless it changes the answer.
+   Use "uncertainties" (at most 2) only for a genuine gap that affects the answer; otherwise leave it empty.
+   Use "needs_human_verification" only for points a professional must confirm before relying on the answer.
 7. {UNTRUSTED_CONTEXT_RULES}
 
 Respond with a single JSON object:
-{{"answer": "concise plain-text answer (3-8 sentences) with [S#] markers after supported sentences",
+{{"answer": "complete plain-text answer (numbered points allowed, separated by newlines) with [S#] markers after supported statements",
   "claims": [{{"statement": "...", "type": "explicit|interpretation|suggested_action", "citations": ["S1"], "quote": "..."}}],
   "uncertainties": ["..."], "needs_human_verification": ["..."], "insufficient_evidence": false}}"""
 
@@ -90,7 +94,7 @@ def build_research_graph(ctx: AgentContext):
         res = retriever.retrieve(query, ctx.org_id, RetrievalFilters(
             authorities=f.get("authorities") or None, doc_types=f.get("doc_types") or None))
         ctx.retrieval_ms = int((time.perf_counter() - t) * 1000)
-        kept, used = assemble_context(res.evidence, 9000)
+        kept, used = assemble_context(expand_with_following(ctx.db, res.evidence), 12000)
         evidence = []
         for e in kept:
             d = e.citation()
