@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: backend}}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start PostgreSQL 16 + Apache AGE (AGE must be preloaded)
+        run: |
+          docker run -d --name pg -p 5432:5432 \
+            -e POSTGRES_USER=regulens -e POSTGRES_PASSWORD=ci-only-password -e POSTGRES_DB=regulens_test \
+            apache/age:release_PG16_1.5.0 postgres -c shared_preload_libraries=age
+          for i in $(seq 1 30); do docker exec pg pg_isready -U regulens && break; sleep 2; done
+          docker exec pg psql -U regulens -d regulens_test -c "CREATE EXTENSION IF NOT EXISTS age;"
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip, cache-dependency-path: backend/pyproject.toml}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Ruff
+        run: ruff check app tests
+      - name: Bandit
+        run: bandit -q -r app -c pyproject.toml
+      - name: Migrations
+        env:
+          DATABASE_URL: postgresql+psycopg://regulens:ci-only-password@127.0.0.1:5432/regulens_test
+          SECRET_KEY: ci-only-secret-key-ci-only-secret-key-ci-only
+        run: alembic upgrade head
+      - name: Tests
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://regulens:ci-only-password@127.0.0.1:5432/regulens_test
+        run: pytest -q
+      - name: Dependency audit
+        run: pip-audit --strict --progress-spinner off
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: frontend}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22, cache: npm, cache-dependency-path: frontend/package-lock.json}
+      - run: npm ci
+      - run: npm run lint
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run build
+      - name: Dependency audit
+        run: npm audit --audit-level=high --omit=dev
+
+  secrets-and-sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - name: Gitleaks (full history)
+        uses: gitleaks/gitleaks-action@v2
+        env: {GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"}
+      - name: Semgrep
+        run: |
+          pipx install semgrep
+          semgrep scan --config p/python --config p/typescript --config p/owasp-top-ten --error --metrics off backend/app frontend/app frontend/components frontend/lib

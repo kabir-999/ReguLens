@@ -1,0 +1,111 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.agents.research import run_research
+from app.agents.runtime import AgentContext
+from app.api.deps import AuthContext, get_auth, parse_uuid, require, user_rate_limit
+from app.core.config import get_settings
+from app.core.db import get_db
+from app.models import Investigation, InvestigationFinding
+from app.services.audit import audit
+
+router = APIRouter(prefix="/api/assistant", tags=["assistant"])
+
+
+class AskIn(BaseModel):
+    question: str = Field(min_length=3, max_length=2000)
+    investigation_id: str | None = None
+    authorities: list[str] = Field(default_factory=list, max_length=3)
+    document_types: list[str] = Field(default_factory=list, max_length=8)
+
+
+def _get_inv(db: Session, inv_id: str, auth: AuthContext) -> Investigation:
+    inv = db.get(Investigation, parse_uuid(inv_id, "conversation"))
+    if inv is None or inv.organization_id != auth.org_id:
+        raise HTTPException(404, "Conversation not found")
+    return inv
+
+
+@router.post("/ask")
+def ask(body: AskIn, auth: AuthContext = Depends(require("assistant.use")),
+        _rl: AuthContext = Depends(user_rate_limit("assistant", get_settings().assistant_rate_limit_per_minute)),
+        db: Session = Depends(get_db)) -> dict:
+    org_id = auth.require_org
+    if body.investigation_id:
+        inv = _get_inv(db, body.investigation_id, auth)
+    else:
+        inv = Investigation(organization_id=org_id, user_id=auth.user.id, title=body.question[:120], kind="research")
+        db.add(inv)
+        db.flush()
+    history = [{"role": f.role, "content": f.content} for f in db.scalars(
+        select(InvestigationFinding).where(InvestigationFinding.investigation_id == inv.id)
+        .order_by(InvestigationFinding.created_at.desc()).limit(6)).all()][::-1]
+    db.add(InvestigationFinding(organization_id=org_id, investigation_id=inv.id, role="user", content=body.question))
+    db.commit()
+
+    ctx = AgentContext(db=db, org_id=org_id, user_id=auth.user.id, agent="research")
+    try:
+        result = run_research(ctx, body.question, history, {"authorities": body.authorities,
+                                                            "doc_types": body.document_types})
+    except Exception:
+        db.commit()  # persist the failed AgentRun record
+        raise HTTPException(503, "The research agent failed to complete. Please try again.") from None
+    finding = InvestigationFinding(organization_id=org_id, investigation_id=inv.id, role="assistant",
+                                   content=result.get("answer", ""), structured=result)
+    db.add(finding)
+    audit(db, "assistant_query", actor_id=auth.user.id, org_id=org_id, target_type="investigation", target_id=inv.id,
+          details={"mode": result.get("mode"), "verification": result.get("verification", {}).get("status")})
+    db.commit()
+    return {"investigation_id": str(inv.id), "message_id": str(finding.id), **result}
+
+
+@router.get("/conversations")
+def conversations(auth: AuthContext = Depends(require("assistant.use")), db: Session = Depends(get_db),
+                  page: int = Query(1, ge=1), page_size: int = Query(30, ge=1, le=100)) -> dict:
+    stmt = select(Investigation).where(Investigation.organization_id == auth.org_id,
+                                       Investigation.user_id == auth.user.id, Investigation.kind == "research")
+    total = db.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = db.scalars(stmt.order_by(Investigation.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)).all()
+    return {"items": [{"id": str(r.id), "title": r.title, "updated_at": r.updated_at.isoformat()} for r in rows],
+            "total": total}
+
+
+@router.get("/conversations/{inv_id}")
+def conversation(inv_id: str, auth: AuthContext = Depends(get_auth), db: Session = Depends(get_db)) -> dict:
+    if not auth.can("assistant.use") and not auth.can("reports.read"):
+        raise HTTPException(403, "You do not have permission to perform this action")
+    inv = _get_inv(db, inv_id, auth)
+    return {"id": str(inv.id), "title": inv.title, "created_at": inv.created_at.isoformat(),
+            "messages": [{"id": str(f.id), "role": f.role, "content": f.content, "structured": f.structured,
+                          "created_at": f.created_at.isoformat()} for f in inv.findings]}
+
+
+class RenameIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+
+
+@router.patch("/conversations/{inv_id}")
+def rename(inv_id: str, body: RenameIn, auth: AuthContext = Depends(require("assistant.use")),
+           db: Session = Depends(get_db)) -> dict:
+    inv = _get_inv(db, inv_id, auth)
+    if inv.user_id != auth.user.id:
+        raise HTTPException(403, "Only the owner can rename this conversation")
+    inv.title = body.title
+    db.commit()
+    return {"message": "Renamed"}
+
+
+@router.delete("/conversations/{inv_id}")
+def delete(inv_id: str, auth: AuthContext = Depends(require("assistant.use")), db: Session = Depends(get_db)) -> dict:
+    inv = _get_inv(db, inv_id, auth)
+    if inv.user_id != auth.user.id:
+        raise HTTPException(403, "Only the owner can delete this conversation")
+    audit(db, "conversation_deleted", actor_id=auth.user.id, org_id=auth.org_id, target_type="investigation",
+          target_id=inv.id)
+    db.delete(inv)
+    db.commit()
+    return {"message": "Deleted"}

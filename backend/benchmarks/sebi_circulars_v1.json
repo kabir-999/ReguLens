@@ -1,0 +1,483 @@
+{
+  "name": "sebi_circulars_v1",
+  "description": "Retrieval benchmark over 24 public SEBI circulars (Oct-Dec 2026) fetched from sebi.gov.in via the official RSS feed and Circulars listing. Queries were written by the AI build assistant after reading the ingested text, not by compliance professionals; relevance labels are document-level (2 = primary, 1 = related).",
+  "documents": {
+    "D01": {
+      "title": "Framework for deployment of funds by Clearing Corporations",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/framework-for-deployment-of-funds-by-clearing-corporations_106454.html",
+      "published": "2026-12-23"
+    },
+    "D02": {
+      "title": "Common Advertisement Code for Specified SEBI Regulated Entities",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/common-advertisement-code-for-specified-sebi-regulated-entities_106360.html",
+      "published": "2026-12-18"
+    },
+    "D03": {
+      "title": "Framework for Electronic Gold Receipts and Standard Operating Procedures for providing Vaulting Services for bullion underlying the bullion related instruments",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/framework-for-electronic-gold-receipts-and-standard-operating-procedures-for-providing-vaulting-services-for-bullion-underlying-the-bullion-related-instruments_106309.html",
+      "published": "2026-12-16"
+    },
+    "D04": {
+      "title": "Review of Periodic Reporting format for Credit Rating Agencies",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/review-of-periodic-reporting-format-for-credit-rating-agencies_106293.html",
+      "published": "2026-12-15"
+    },
+    "D05": {
+      "title": "Rationalisation and harmonisation of disclosures relating to executive remuneration by AMCs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/rationalisation-and-harmonisation-of-disclosures-relating-to-executive-remuneration-by-amcs_106292.html",
+      "published": "2026-12-15"
+    },
+    "D06": {
+      "title": "Extension of timelines for compliance with the implementation of Separate Business Unit and the revised Half Yearly Report submission.",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/extension-of-timelines-for-compliance-with-the-implementation-of-separate-business-unit-and-the-revised-half-yearly-report-submission-_106170.html",
+      "published": "2026-12-09"
+    },
+    "D07": {
+      "title": "Review of Framework related to exit offer in case of change in sponsor for REITs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/review-of-framework-related-to-exit-offer-in-case-of-change-in-sponsor-for-reits-_84390.html",
+      "published": "2026-12-03"
+    },
+    "D08": {
+      "title": "Review of threshold for unitholder approval for conversion of Private Listed InvIT into Public InvIT and Review of Framework related to exit offer in case of change in sponsor for InvITs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/review-of-threshold-for-unitholder-approval-for-conversion-of-private-listed-invit-into-public-invit-and-review-of-framework-related-to-exit-offer-in-case-of-change-in-sponsor-for-invits_84285.html",
+      "published": "2026-12-03"
+    },
+    "D09": {
+      "title": "Additional measures to strengthen Business Continuity Plan (BCP) and Disaster Recovery (DR) of Market Infrastructure Institutions (MIIs)",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/additional-measures-to-strengthen-business-continuity-plan-bcp-and-disaster-recovery-dr-of-market-infrastructure-institutions-miis-_83903.html",
+      "published": "2026-12-03"
+    },
+    "D10": {
+      "title": "Technology Governance framework of Subsidiaries of Market Infrastructure Institutions (MIIs)",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/dec-2026/technology-governance-framework-of-subsidiaries-of-market-infrastructure-institutions-miis-_99682.html",
+      "published": "2026-12-01"
+    },
+    "D11": {
+      "title": "FPI Participation in Exchange Traded Commodity Derivatives (ETCDs)",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/fpi-participation-in-exchange-traded-commodity-derivatives-etcds-_105989.html",
+      "published": "2026-11-27"
+    },
+    "D12": {
+      "title": "Half-yearly review of -Significant Indices- under SEBI (Index Providers) Regulations, 2024",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/half-yearly-review-of-significant-indices-under-sebi-index-providers-regulations-2024_105853.html",
+      "published": "2026-11-25"
+    },
+    "D13": {
+      "title": "Review of Margin Framework for Commodity Derivatives Segment",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/review-of-margin-framework-for-commodity-derivatives-segment_105799.html",
+      "published": "2026-11-17"
+    },
+    "D14": {
+      "title": "Reporting requirement under Foreign Account Tax Compliance Act (FATCA) and Common Reporting Standard (CRS) revised through Income-Tax Act, 2025 read with Income-Tax Rules, 2026",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/reporting-requirement-under-foreign-account-tax-compliance-act-fatca-and-common-reporting-standard-crs-revised-through-income-tax-act-2025-read-with-income-tax-rules-2026_105705.html",
+      "published": "2026-11-11"
+    },
+    "D15": {
+      "title": "Review of the framework for Accredited Investors",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/review-of-the-framework-for-accredited-investors_105618.html",
+      "published": "2026-11-05"
+    },
+    "D16": {
+      "title": "Framework for net settlement of funds for transactions undertaken by mutual fund schemes in cash market",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/framework-for-net-settlement-of-funds-for-transactions-undertaken-by-mutual-fund-schemes-in-cash-market_105616.html",
+      "published": "2026-11-05"
+    },
+    "D17": {
+      "title": "Revision of limits relating to requirement of underlying exposure for currency derivatives contracts",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/revision-of-limits-relating-to-requirement-of-underlying-exposure-for-currency-derivatives-contracts_105614.html",
+      "published": "2026-11-05"
+    },
+    "D18": {
+      "title": "Review of Know Your Client process for individual Person Resident Outside India clients",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/simplification-of-client-on-boarding-and-rationalisation-of-risk-management-framework-at-kyc-registration-agencies_105839.html",
+      "published": "2026-11-04"
+    },
+    "D19": {
+      "title": "Framework for Issuance of Depository Receipts on Units of REITs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/framework-for-issuance-of-depository-receipts-on-units-of-reits-_105558.html",
+      "published": "2026-11-02"
+    },
+    "D20": {
+      "title": "Framework for Issuance of Depository Receipts on Units of InvITs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/framework-for-issuance-of-depository-receipts-on-units-of-invits-_105557.html",
+      "published": "2026-11-02"
+    },
+    "D21": {
+      "title": "Cooling off period for offer for sale by Private listed InvITs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/nov-2026/cooling-off-period-for-offer-for-sale-by-private-listed-invits_105539.html",
+      "published": "2026-11-02"
+    },
+    "D22": {
+      "title": "Extension of timeline with respect to compliance of Digital Accessibility Circulars",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/oct-2026/extension-of-timeline-with-respect-to-compliance-of-digital-accessibility-circulars_105523.html",
+      "published": "2026-10-30"
+    },
+    "D23": {
+      "title": "Rationalisation of periodicity of KYC review for FPIs",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/oct-2026/rationalisation-of-periodicity-of-kyc-review-for-fpis_105504.html",
+      "published": "2026-10-30"
+    },
+    "D24": {
+      "title": "Extension of timeline for compliance with terms and conditions by Debenture Trustees (DTs) for carrying out activities outside the purview of SEBI",
+      "source_url": "https://www.sebi.gov.in/legal/circulars/oct-2026/extension-of-timeline-for-compliance-with-terms-and-conditions-by-debenture-trustees-dts-for-carrying-out-activities-outside-the-purview-of-sebi_105454.html",
+      "published": "2026-10-27"
+    }
+  },
+  "queries": [
+    {
+      "id": "p01",
+      "type": "paraphrase",
+      "query": "Where can clearing corporations invest their own money and settlement guarantee fund corpus?",
+      "relevant": {
+        "D01": 2
+      }
+    },
+    {
+      "id": "p02",
+      "type": "paraphrase",
+      "query": "single set of rules for promotional material by brokers, advisers, mutual funds and portfolio managers",
+      "relevant": {
+        "D02": 2
+      }
+    },
+    {
+      "id": "p03",
+      "type": "paraphrase",
+      "query": "vault managers and electronic gold receipts operating procedure",
+      "relevant": {
+        "D03": 2
+      }
+    },
+    {
+      "id": "p04",
+      "type": "paraphrase",
+      "query": "How often must rating agencies send their periodic report to SEBI?",
+      "relevant": {
+        "D04": 2
+      }
+    },
+    {
+      "id": "p05",
+      "type": "paraphrase",
+      "query": "AMC disclosure of salaries of senior employees on the website",
+      "relevant": {
+        "D05": 2
+      }
+    },
+    {
+      "id": "p06",
+      "type": "paraphrase",
+      "query": "more time for merchant bankers to set up a separate unit for non-SEBI activities",
+      "relevant": {
+        "D06": 2
+      }
+    },
+    {
+      "id": "p07",
+      "type": "paraphrase",
+      "query": "exit option for dissenting unitholders when a REIT sponsor changes",
+      "relevant": {
+        "D07": 2,
+        "D08": 1
+      }
+    },
+    {
+      "id": "p08",
+      "type": "paraphrase",
+      "query": "voting threshold to convert a privately listed infrastructure trust into a public one",
+      "relevant": {
+        "D08": 2
+      }
+    },
+    {
+      "id": "p09",
+      "type": "paraphrase",
+      "query": "disaster recovery drills and operational resilience at exchanges and depositories",
+      "relevant": {
+        "D09": 2
+      }
+    },
+    {
+      "id": "p10",
+      "type": "paraphrase",
+      "query": "IT and cyber security rules applying to subsidiaries of stock exchanges and depositories",
+      "relevant": {
+        "D10": 2
+      }
+    },
+    {
+      "id": "p11",
+      "type": "paraphrase",
+      "query": "foreign portfolio investors trading physically settled commodity futures",
+      "relevant": {
+        "D11": 2
+      }
+    },
+    {
+      "id": "p12",
+      "type": "paraphrase",
+      "query": "benchmarks tracked by more than 20,000 crore of mutual fund assets",
+      "relevant": {
+        "D12": 2
+      }
+    },
+    {
+      "id": "p13",
+      "type": "paraphrase",
+      "query": "minimum initial margin and margin period of risk for agri and non-agri commodities",
+      "relevant": {
+        "D13": 2
+      }
+    },
+    {
+      "id": "p14",
+      "type": "paraphrase",
+      "query": "FATCA and CRS reporting under the new Income Tax Act 2025",
+      "relevant": {
+        "D14": 2
+      }
+    },
+    {
+      "id": "p15",
+      "type": "paraphrase",
+      "query": "who can certify an investor as accredited for AIFs and portfolio management",
+      "relevant": {
+        "D15": 2
+      }
+    },
+    {
+      "id": "p16",
+      "type": "paraphrase",
+      "query": "mutual fund schemes settling cash market trades on a net funds basis",
+      "relevant": {
+        "D16": 2
+      }
+    },
+    {
+      "id": "p17",
+      "type": "paraphrase",
+      "query": "USD limit for currency derivative positions without proving underlying exposure",
+      "relevant": {
+        "D17": 2
+      }
+    },
+    {
+      "id": "p18",
+      "type": "paraphrase",
+      "query": "onboarding NRIs and foreign nationals digitally while they are outside India",
+      "relevant": {
+        "D18": 2
+      }
+    },
+    {
+      "id": "p19",
+      "type": "paraphrase",
+      "query": "global depository receipts backed by REIT units",
+      "relevant": {
+        "D19": 2,
+        "D20": 1
+      }
+    },
+    {
+      "id": "p20",
+      "type": "paraphrase",
+      "query": "depository receipts issued on infrastructure investment trust units",
+      "relevant": {
+        "D20": 2,
+        "D19": 1
+      }
+    },
+    {
+      "id": "p21",
+      "type": "paraphrase",
+      "query": "offer for sale cooling-off period for illiquid private listed InvITs",
+      "relevant": {
+        "D21": 2
+      }
+    },
+    {
+      "id": "p22",
+      "type": "paraphrase",
+      "query": "deadline for accessibility audits of digital platforms for persons with disabilities",
+      "relevant": {
+        "D22": 2
+      }
+    },
+    {
+      "id": "p23",
+      "type": "paraphrase",
+      "query": "how frequently FPIs must undergo KYC review",
+      "relevant": {
+        "D23": 2
+      }
+    },
+    {
+      "id": "p24",
+      "type": "paraphrase",
+      "query": "debenture trustees moving non-SEBI activities into a separate business unit deadline",
+      "relevant": {
+        "D24": 2
+      }
+    },
+    {
+      "id": "f01",
+      "type": "factual",
+      "query": "What share of the investible corpus may a clearing corporation put into open-ended gilt funds?",
+      "relevant": {
+        "D01": 2
+      }
+    },
+    {
+      "id": "f02",
+      "type": "factual",
+      "query": "Are 10-year constant maturity gilt funds permitted for clearing corporation investments?",
+      "relevant": {
+        "D01": 2
+      }
+    },
+    {
+      "id": "f03",
+      "type": "factual",
+      "query": "From what date does the Common Advertisement Code come into force?",
+      "relevant": {
+        "D02": 2
+      }
+    },
+    {
+      "id": "f04",
+      "type": "factual",
+      "query": "Which body acts as supervisory body for research analysts' advertisements?",
+      "relevant": {
+        "D02": 2
+      }
+    },
+    {
+      "id": "f05",
+      "type": "factual",
+      "query": "When do the vaulting services provisions for bullion related instruments take effect?",
+      "relevant": {
+        "D03": 2
+      }
+    },
+    {
+      "id": "f06",
+      "type": "factual",
+      "query": "Within how many working days after the half-year must a CRA submit its periodic report?",
+      "relevant": {
+        "D04": 2
+      }
+    },
+    {
+      "id": "f07",
+      "type": "factual",
+      "query": "What is the new deadline for merchant bankers to implement the SBU framework?",
+      "relevant": {
+        "D06": 2
+      }
+    },
+    {
+      "id": "f08",
+      "type": "factual",
+      "query": "What minimum initial margin applies to high volatility commodities?",
+      "relevant": {
+        "D13": 2
+      }
+    },
+    {
+      "id": "f09",
+      "type": "factual",
+      "query": "Which indices did not meet the significant indices threshold but were retained?",
+      "relevant": {
+        "D12": 2
+      }
+    },
+    {
+      "id": "f10",
+      "type": "factual",
+      "query": "By when must regulated entities appoint an IAAP auditor and remediate accessibility findings?",
+      "relevant": {
+        "D22": 2
+      }
+    },
+    {
+      "id": "f11",
+      "type": "factual",
+      "query": "Can an investment adviser determine accredited investor status on its own?",
+      "relevant": {
+        "D15": 2
+      }
+    },
+    {
+      "id": "f12",
+      "type": "factual",
+      "query": "How is an outright transaction defined for mutual fund net settlement?",
+      "relevant": {
+        "D16": 2
+      }
+    },
+    {
+      "id": "f13",
+      "type": "factual",
+      "query": "Must FPIs close out positions before the tender or staggered delivery period begins?",
+      "relevant": {
+        "D11": 2
+      }
+    },
+    {
+      "id": "m01",
+      "type": "multi",
+      "query": "SEBI extensions of compliance timelines",
+      "relevant": {
+        "D06": 2,
+        "D22": 2,
+        "D24": 2
+      }
+    },
+    {
+      "id": "m02",
+      "type": "multi",
+      "query": "changes to REIT and InvIT unitholder exit offers on change in sponsor",
+      "relevant": {
+        "D07": 2,
+        "D08": 2
+      }
+    },
+    {
+      "id": "m03",
+      "type": "multi",
+      "query": "KYC requirements for foreign and non-resident investors",
+      "relevant": {
+        "D18": 2,
+        "D23": 2,
+        "D14": 1
+      }
+    },
+    {
+      "id": "m04",
+      "type": "multi",
+      "query": "technology and business continuity requirements for market infrastructure institutions",
+      "relevant": {
+        "D09": 2,
+        "D10": 2
+      }
+    },
+    {
+      "id": "m05",
+      "type": "multi",
+      "query": "commodity derivatives segment changes",
+      "relevant": {
+        "D11": 2,
+        "D13": 2
+      }
+    },
+    {
+      "id": "m06",
+      "type": "multi",
+      "query": "separate business unit requirement for activities not regulated by SEBI",
+      "relevant": {
+        "D06": 2,
+        "D24": 2
+      }
+    }
+  ]
+}

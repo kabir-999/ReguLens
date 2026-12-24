@@ -1,0 +1,43 @@
+# secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+infrastructure/nginx/certs/*
+!infrastructure/nginx/certs/.gitkeep
+*.pem
+*.key
+
+# python
+backend/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# runtime data (uploaded documents, evidence, dev outbox)
+backend/storage/
+storage/
+
+# node / next
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/playwright-report/
+frontend/test-results/
+frontend/coverage/
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+.DS_Store
+*.log
+
+# Backups contain confidential data
+backups/
