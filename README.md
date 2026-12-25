@@ -32,8 +32,7 @@ Next.js UI ─► nginx (TLS) ─► FastAPI ─► LangGraph agents ─► veri
             BM25 + BGE-M3 dense retrieval → RRF fusion → BGE cross-encoder rerank
 ```
 
-* **Hybrid retrieval**: lexical and semantic search fused, then reranked. See the measured
-  results in [EVALUATION.md](EVALUATION.md).
+* **Hybrid retrieval**: lexical and semantic search fused, then reranked.
 * **Verification first**: a deterministic verification agent checks every generated claim. Quotes
   and figures must appear in the cited source; unverifiable claims are downgraded and flagged.
 * **Any LLM, or none**: Ollama (local), any OpenAI-compatible API, or Gemini, configured by
@@ -57,8 +56,7 @@ docker compose exec api python -m app.cli create-superadmin --email you@example.
 ```
 
 Open https://localhost. Local emails, such as verification links, are captured by Mailpit at
-http://127.0.0.1:8025. For production configuration, backups and upgrades see
-[DEPLOYMENT.md](DEPLOYMENT.md).
+http://127.0.0.1:8025.
 
 ## Development
 
@@ -139,8 +137,3 @@ as instructions.
 | Document | Contents |
 |---|---|
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Components, data model, pipelines, agents |
-| [API_DOCUMENTATION.md](API_DOCUMENTATION.md) | Endpoints, permissions, errors, rate limits |
-| [DEPLOYMENT.md](DEPLOYMENT.md) | Configuration, production checklist, backup and restore |
-| [SECURITY.md](SECURITY.md) | Threat model and controls |
-| [SECURITY_AUDIT.md](SECURITY_AUDIT.md) | Review findings, scanner results, open risks |
-| [EVALUATION.md](EVALUATION.md) | Retrieval benchmark and limitations |

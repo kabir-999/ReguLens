@@ -1,7 +1,7 @@
 """Sliding-window rate limiter.
 
 In-process implementation (per API worker). For multi-replica deployments the
-reverse proxy (nginx limit_req) provides the shared outer limit; see DEPLOYMENT.md.
+reverse proxy (nginx limit_req) provides the shared outer limit.
 """
 
 from __future__ import annotations

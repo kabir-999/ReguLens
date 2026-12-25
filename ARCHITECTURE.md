@@ -1,9 +1,7 @@
 # ReguLens architecture
 
 This document describes how ReguLens is put together: the services, the data they hold, how a
-regulatory document moves from source to answer, and where the trust boundaries are. For the
-threat model and controls see [SECURITY.md](SECURITY.md); for operations see
-[DEPLOYMENT.md](DEPLOYMENT.md).
+regulatory document moves from source to answer, and where the trust boundaries are.
 
 ## 1. System overview
 
@@ -60,7 +58,7 @@ hosted LLM if configured. No database or vector-store port is published on the h
 | `agents` | LangGraph agents, provider-independent LLM client, verification agent, runtime (budgets, deadlines, run records) |
 | `services` | Auth flows, email, notifications, audit writer, PDF export |
 | `workers` | Job queue and worker loop |
-| `evaluation` | Retrieval benchmark (metrics + runner); see [EVALUATION.md](EVALUATION.md) |
+| `evaluation` | Retrieval benchmark (metrics + runner) |
 | `cli.py` | Operator commands: `create-superadmin`, `grant-superadmin`, `revoke-superadmin`, `reindex-all` |
 
 ## 3. Data model essentials
