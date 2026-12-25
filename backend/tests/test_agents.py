@@ -100,7 +100,7 @@ def test_research_agent_grounded_answer(make_user, scripted_llm):
     assert [m["role"] for m in conv["messages"]] == ["user", "assistant"]
 
 
-def test_research_agent_retries_then_flags_hallucination(make_user, scripted_llm, db):
+def test_research_agent_flags_hallucination_in_a_single_call(make_user, scripted_llm, db):
     api, _ = make_user()
     upload(api, pa_direction_v1())
     bad = {"answer": "Net worth is Rs 99 crore [S1].", "claims": [
@@ -108,8 +108,8 @@ def test_research_agent_retries_then_flags_hallucination(make_user, scripted_llm
          "quote": "net worth of Rs 99 crore"}], "insufficient_evidence": False}
     llm = scripted_llm(ScriptedLLM(responses=[bad, bad]))
     body = api.post("/api/assistant/ask", json={"question": "What is the net worth requirement?"}).json()
-    assert len(llm.calls) == 2  # one bounded retry with verifier feedback
-    assert "FAILED VERIFICATION" in llm.calls[1][1]
+    assert len(llm.calls) == 1  # no repair call: keeps answers fast and within the provider's token quota
+    assert body["verification"]["unsupported_figures"]
     assert body["verification"]["status"] == "unverified"
     assert body["claims"][0]["status"] == "unverified"
 

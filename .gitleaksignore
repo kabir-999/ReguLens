@@ -1,0 +1,6 @@
+# Deliberate fake values (password blocklist, test-only keys, red-team redaction fixtures). Reviewed: not real secrets.
+36883463590134aee91ce893bb1982cf4341a622:backend/app/evaluation/redteam.py:aws-access-token:83
+2f61f8a2a0406b0232a12743467ae4d676bd6bd1:backend/app/evaluation/redteam.py:aws-access-token:83
+ea0eb82caf7fb93aa4b72aba15a9d93e368ea125:backend/app/security/tokens.py:generic-api-key:75
+ea0eb82caf7fb93aa4b72aba15a9d93e368ea125:backend/tests/conftest.py:generic-api-key:22
+ea0eb82caf7fb93aa4b72aba15a9d93e368ea125:backend/tests/test_security.py:generic-api-key:221
