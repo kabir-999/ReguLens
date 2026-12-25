@@ -87,12 +87,23 @@ class _HTTPProvider:
 
     def _post(self, url: str, payload: dict, headers: dict) -> dict:
         self._breaker.check()
-        try:
-            resp = self._client.post(url, json=payload, headers=headers)
-        except httpx.HTTPError as exc:
-            self._breaker.failure()
-            raise LLMUnavailableError(f"{self.name} request failed: {type(exc).__name__}") from exc
-        if resp.status_code >= 500 or resp.status_code in (408, 429):
+        for attempt in range(3):
+            try:
+                resp = self._client.post(url, json=payload, headers=headers)
+            except httpx.HTTPError as exc:
+                self._breaker.failure()
+                raise LLMUnavailableError(f"{self.name} request failed: {type(exc).__name__}") from exc
+            if resp.status_code != 429 or attempt == 2:
+                break
+            # Rate limited (per-minute token quota): wait as asked, briefly, then try again.
+            try:
+                wait = float(resp.headers.get("retry-after", "3"))
+            except ValueError:
+                wait = 3.0
+            time.sleep(min(max(wait, 1.0), 10.0))
+        if resp.status_code == 429:
+            raise LLMUnavailableError(f"{self.name} is rate limited (HTTP 429)")
+        if resp.status_code >= 500 or resp.status_code == 408:
             self._breaker.failure()
             raise LLMUnavailableError(f"{self.name} returned HTTP {resp.status_code}")
         if resp.status_code >= 400:

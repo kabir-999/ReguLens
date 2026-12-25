@@ -10,6 +10,7 @@ import httpx
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.rag.device import model_device
 
 log = get_logger("reranker")
 
@@ -36,14 +37,14 @@ class LocalCrossEncoderReranker:
                     from sentence_transformers import CrossEncoder
 
                     log.info("loading_reranker", model=self.name)
-                    self._model = CrossEncoder(self.name, max_length=512, device="cpu")
+                    self._model = CrossEncoder(self.name, max_length=384, device=model_device())
         return self._model
 
     def score(self, query: str, passages: list[str]) -> list[float]:
         if not passages:
             return []
         model = self._load()
-        scores = model.predict([(query, p) for p in passages], batch_size=8, show_progress_bar=False)
+        scores = model.predict([(query, p) for p in passages], batch_size=16, show_progress_bar=False)
         return [float(s) for s in scores]
 
 

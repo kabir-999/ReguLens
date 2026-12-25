@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, MessageSquareText } from "lucide-react";
+import { ArrowRight, MessageSquareText, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import useSWR from "swr";
 
@@ -80,6 +80,31 @@ export function Home() {
           ))}
         </div>
       </section>
+
+      <section className="mt-12 rounded-2xl border bg-card p-5 sm:p-6">
+        <div className="flex items-center gap-2">
+          <ShieldCheck className="size-5 text-primary" />
+          <h2 className="text-lg font-semibold tracking-tight">Built-in security guardrails</h2>
+        </div>
+        <p className="mt-1 text-sm text-muted-foreground">Every question and answer passes through layered checks.</p>
+        <ul className="mt-4 grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+          {GUARDRAILS.map(([title, text]) => (
+            <li key={title} className="flex gap-2.5">
+              <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+              <span><span className="font-medium">{title}.</span> <span className="text-muted-foreground">{text}</span></span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
+
+const GUARDRAILS: [string, string][] = [
+  ["Prompt-injection & jailbreak blocking", "Attempts to override instructions or extract the system prompt are refused before any model call."],
+  ["Personal-data redaction", "PAN, Aadhaar, card and account numbers, phone numbers and emails are removed before a question is stored or sent to the model."],
+  ["Poisoned-document quarantine", "Retrieved passages that contain hidden instructions are withheld from the model."],
+  ["Tenant isolation", "Search only covers public regulations and your organization's own uploads."],
+  ["Prompt-leak detection", "A secret marker in every request; any answer that reveals it is withheld."],
+  ["Grounded answers", "Every statement cites its source page, and quotes are checked against the original text."],
+];

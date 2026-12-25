@@ -123,7 +123,7 @@ def test_graph_amendment_chain_and_related_documents(make_user, db):
     base = upload(api, pa_direction_v1(), "base.pdf")
     amend = upload(api, amending_circular(), "amend.pdf")
     org = _org(api)
-    rels, source = related_documents(db, [uuid.UUID(amend["document_id"])], org, ["AMENDS"])
+    rels, source = related_documents(db, [uuid.UUID(amend["document_id"])], org, ["AMENDS"], prefer_graph=True)
     assert source == "age"
     assert any(r["document_id"] == base["document_id"] and r["direction"] == "outgoing" for r in rels)
     chain = amendment_chain(db, uuid.UUID(base["document_id"]), org)

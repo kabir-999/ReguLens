@@ -9,8 +9,6 @@ describe("safeNext (open-redirect protection)", () => {
     ["/app", "/app"],
     ["/app/assistant", "/app/assistant"],
     ["/app/assistant?c=123", "/app/assistant?c=123"],
-    ["/app/security", "/app/security"],
-    ["/app/securityx", "/app"],
     ["/app/tasks?status=open", "/app"],
     ["https://evil.example", "/app"],
     ["//evil.example/app/assistant", "/app"],

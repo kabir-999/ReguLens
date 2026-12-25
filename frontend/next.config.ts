@@ -36,6 +36,10 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname),
   poweredByHeader: false,
   reactStrictMode: true,
+  experimental: {
+    // The dev proxy below gives up after 30 s by default; a researched answer can take longer.
+    proxyTimeout: 180_000,
+  },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

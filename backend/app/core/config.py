@@ -57,7 +57,7 @@ class Settings(BaseSettings):
     reranker_http_url: str | None = None
     retrieval_bm25_k: int = 40
     retrieval_dense_k: int = 40
-    retrieval_rerank_k: int = 24
+    retrieval_rerank_k: int = 16
     retrieval_final_k: int = 8
     retrieval_rrf_k: int = 60
 

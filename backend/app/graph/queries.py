@@ -52,11 +52,16 @@ def _node_props(v: dict) -> dict:
 
 
 def related_documents(db: Session, doc_ids: list[uuid.UUID], org_id: uuid.UUID | None,
-                      types: list[str] | None = None) -> tuple[list[dict], str]:
+                      types: list[str] | None = None, prefer_graph: bool = False) -> tuple[list[dict], str]:
     """1-hop document relations for retrieval expansion. Returns (relations, source)."""
     types = types or DOC_REL_TYPES
     if not doc_ids:
         return [], "none"
+    if not prefer_graph:
+        # Hot path (every question): the relations table is the authoritative store the AGE graph
+        # is projected from. One indexed SQL query here takes milliseconds; the equivalent untyped
+        # Cypher match scanned the whole graph (~30 s with 5k clause/topic nodes).
+        return _relational_related(db, doc_ids, org_id, types), "relational"
     orgs = _orgs(org_id)
     try:
         g = AGEGraph(db)
@@ -90,11 +95,15 @@ def _relational_related(db: Session, doc_ids: list[uuid.UUID], org_id: uuid.UUID
         or_(DocumentRelationship.source_document_id.in_(doc_ids), DocumentRelationship.target_document_id.in_(doc_ids)),
         DocumentRelationship.target_document_id.is_not(None),
     )).all()
+    others = {r.target_document_id if r.source_document_id in doc_ids else r.source_document_id for r in rels}
+    visible_ids = set(db.scalars(select(RegulatoryDocument.id).where(
+        RegulatoryDocument.id.in_(others),
+        or_(RegulatoryDocument.organization_id.is_(None), RegulatoryDocument.organization_id == org_id)))) if others else set()
     out = []
     for r in rels:
         outgoing = r.source_document_id in doc_ids
         other = r.target_document_id if outgoing else r.source_document_id
-        if other is None or not _visible(db, other, org_id):
+        if other is None or other not in visible_ids:
             continue
         out.append({"from_document_id": str(r.source_document_id if outgoing else r.target_document_id),
                     "document_id": str(other), "relation": r.relation_type,

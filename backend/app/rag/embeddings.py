@@ -20,6 +20,7 @@ import numpy as np
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.rag.device import model_device
 
 log = get_logger("embeddings")
 
@@ -46,7 +47,7 @@ class LocalBGEEmbedder:
                     from sentence_transformers import SentenceTransformer
 
                     log.info("loading_embedding_model", model=self.name)
-                    self._model = SentenceTransformer(self.name, device="cpu")
+                    self._model = SentenceTransformer(self.name, device=model_device())
                     self._model.max_seq_length = 1024
         return self._model
 

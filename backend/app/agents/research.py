@@ -40,12 +40,19 @@ STRICT RULES
    - "suggested_action": a practical next step for a compliance team. Never present as a legal requirement.
 4. Do not invent circular numbers, dates or figures. Copy numbers exactly as they appear.
 5. Never assume one document supersedes another unless a source explicitly says so.
-6. Give a complete, direct answer: lead with the requirement itself (figures, limits, timelines, who it
-   applies to), then the key conditions. Use short numbered points when there are several requirements.
+6. Answer in DETAIL by default, like a compliance expert briefing a colleague. Structure:
+   - One or two opening sentences that directly answer the question.
+   - Then numbered points covering everything the sources say that is relevant: who it applies to, the
+     exact requirements, figures, limits, timelines and frequencies, procedures and steps, conditions,
+     exceptions, and penalties or consequences. Each point 1-3 sentences, with [S#] markers.
+   - When several documents are relevant, cover each and name the document in the point.
+   Keep it short ONLY if the user explicitly asks for a brief, short or one-line answer.
    Do not comment on excerpts, formatting or what the sources do not show unless it changes the answer.
    Use "uncertainties" (at most 2) only for a genuine gap that affects the answer; otherwise leave it empty.
    Use "needs_human_verification" only for points a professional must confirm before relying on the answer.
 7. {UNTRUSTED_CONTEXT_RULES}
+
+Keep "claims" to the 6 most important facts, each quote at most 40 words, so the answer itself gets the space.
 
 Respond with a single JSON object:
 {{"answer": "complete plain-text answer (numbered points allowed, separated by newlines) with [S#] markers after supported statements",
@@ -97,7 +104,7 @@ def build_research_graph(ctx: AgentContext):
         res = retriever.retrieve(query, ctx.org_id, RetrievalFilters(
             authorities=f.get("authorities") or None, doc_types=f.get("doc_types") or None))
         ctx.retrieval_ms = int((time.perf_counter() - t) * 1000)
-        kept, used = assemble_context(expand_with_following(ctx.db, res.evidence), 12000)
+        kept, used = assemble_context(expand_with_following(ctx.db, res.evidence), 3000)
         evidence = []
         for e in kept:
             d = e.citation()
@@ -132,7 +139,7 @@ def build_research_graph(ctx: AgentContext):
                 user += f"\n\nYOUR PREVIOUS DRAFT FAILED VERIFICATION:\n{state['feedback']}\nFix these problems: copy " \
                         "quotes verbatim, cite correct sources, remove unsupported figures."
             canary = state.get("canary") or new_canary()
-            resp = ctx.call_llm(f"{SYSTEM_PROMPT}\n\n{canary_instruction(canary)}", user)
+            resp = ctx.call_llm(f"{SYSTEM_PROMPT}\n\n{canary_instruction(canary)}", user, max_tokens=1600)
             draft = parse_json(resp.text)
             ctx.step("generate", attempt=state.get("attempts", 0) + 1, tokens=resp.prompt_tokens + resp.completion_tokens)
             return {"draft": draft, "mode": "generative", "attempts": state.get("attempts", 0) + 1, "canary": canary}
@@ -153,7 +160,7 @@ def build_research_graph(ctx: AgentContext):
     def route_after_verify(state: ResearchState) -> str:
         status = state["result"]["verification"]["status"]
         if state.get("mode") == "generative" and status in ("unverified", "partially_verified") \
-                and state.get("attempts", 0) < 2 and state.get("feedback"):
+                and state.get("attempts", 0) < 1 and state.get("feedback"):
             try:
                 ctx.check()
             except (BudgetExceededError, DeadlineExceededError):
@@ -226,8 +233,9 @@ def _extractive_draft(state: ResearchState) -> dict:
         sents = re.split(r"(?<=[.;])\s+", e["text"].strip())
         excerpt = " ".join(sents[:2])[:600]
         claims.append({"statement": excerpt, "type": "explicit", "citations": [e["source_id"]], "quote": excerpt})
-    return {"answer": "Extractive mode: the passages below are quoted directly from the most relevant sources. "
-                      "No AI interpretation has been applied.",
+    lines = [f"“{c['quote']}” [{c['citations'][0]}]" for c in claims]
+    return {"answer": "The AI model is busy right now, so here are the most relevant passages, quoted directly:\n"
+                      + "\n".join(lines) if lines else "No relevant passages were found.",
             "claims": claims, "uncertainties": ["No generative analysis was performed for this answer."],
             "needs_human_verification": [], "insufficient_evidence": not claims}
 

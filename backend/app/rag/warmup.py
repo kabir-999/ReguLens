@@ -17,11 +17,19 @@ def warm_models(include_reranker: bool = True) -> None:
     try:
         from app.rag.embeddings import get_embedder
 
-        get_embedder().embed_query("warmup")
+        # Realistic sizes: on the Apple GPU each new input shape is compiled on first use, which
+        # otherwise lands on the first user's question (~20 s).
+        query = "What are the reporting requirements for regulated entities under this direction?"
+        passage = "The regulated entity shall comply with the requirements set out in these directions. " * 30
+        embedder = get_embedder()
+        for q in (query, "KYC updation timeline", query * 3):
+            embedder.embed_query(q)
         if include_reranker:
             from app.rag.reranker import get_reranker
 
-            get_reranker().score("warmup", ["warmup"])
+            reranker = get_reranker()
+            for n in (16, 8, 3):
+                reranker.score(query, [passage] * n)
         log.info("models_warm", seconds=round(time.monotonic() - start, 1))
     except Exception as exc:  # warm-up failure must not stop the service; first use retries the load
         log.warning("model_warmup_failed", error_type=type(exc).__name__)
