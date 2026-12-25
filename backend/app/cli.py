@@ -146,11 +146,15 @@ def rebuild_graph(app_role: str = "regulens_app") -> None:
         if not re.fullmatch(r"[a-z_][a-z0-9_]{2,62}", g.graph):
             raise SystemExit("Invalid graph name")
         if db.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": app_role}).scalar():
-            # Identifiers cannot be bound parameters; both are validated constants above.
-            for stmt in (f"GRANT USAGE ON SCHEMA {g.graph} TO {app_role}",
-                         f"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {g.graph} TO {app_role}",
-                         f"GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {g.graph} TO {app_role}"):
-                db.execute(text(stmt))
+            # Identifiers cannot be bound parameters: compose them with psycopg's identifier quoting.
+            from psycopg import sql
+
+            grants = ("GRANT USAGE ON SCHEMA {schema} TO {role}",
+                      "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}",
+                      "GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA {schema} TO {role}")
+            with db.connection().connection.cursor() as cur:
+                for template in grants:
+                    cur.execute(sql.SQL(template).format(schema=sql.Identifier(g.graph), role=sql.Identifier(app_role)))
             db.commit()
         audit(db, "graph_rebuilt_cli", severity="warning", details=result)
         db.commit()
