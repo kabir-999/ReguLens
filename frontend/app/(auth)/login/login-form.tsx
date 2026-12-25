@@ -27,7 +27,7 @@ export function safeNext(next: string | null): string {
   const chat = "/app/assistant";
   if (!next || next.includes("\\")) return home;
   const path = next.split("?")[0];
-  return path === home || path === chat || path.startsWith(`${chat}/`) ? next : home;
+  return path === home || path === chat || path === "/app/security" || path.startsWith(`${chat}/`) ? next : home;
 }
 
 export function LoginForm() {

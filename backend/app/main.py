@@ -18,6 +18,7 @@ from app.api.routes import (
     impact,
     ingestion,
     reports,
+    security,
     system,
     tasks,
     workspace,
@@ -66,7 +67,7 @@ def create_app() -> FastAPI:
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.trusted_hosts)
     app.add_middleware(SecurityHeadersMiddleware, settings=settings)
 
-    for r in (system, auth, alerts, documents, assistant, changes, impact, tasks, reports, graph, ingestion, workspace):
+    for r in (system, auth, alerts, documents, assistant, changes, impact, tasks, reports, graph, ingestion, workspace, security):
         app.include_router(r.router)
 
     @app.exception_handler(RequestValidationError)

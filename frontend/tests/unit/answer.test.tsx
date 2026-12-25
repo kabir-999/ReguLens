@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AnswerView, CitedText, citedDocuments } from "@/components/app/answer";
+import { AnswerView, CitedText, citedDocuments, guardSummary } from "@/components/app/answer";
 import type { AssistantAnswer, Citation } from "@/types";
 
 const source: Citation = {
@@ -84,5 +84,30 @@ describe("citedDocuments", () => {
     expect(docs).toHaveLength(1);
     expect(docs[0].ids).toEqual(["S1", "S2"]);
     expect(docs[0].pages).toEqual([1, 3]);
+  });
+});
+
+describe("guardrails in answers", () => {
+  it("shows a refusal card, not sources, when a question was blocked", () => {
+    const blocked: AssistantAnswer = {
+      ...answer, mode: "blocked", answer: "This question looks like an attempt to override instructions.", sources: [], claims: [],
+      guardrails: [{ stage: "input", rule: "prompt_injection", action: "blocked", detail: "Question was not sent to the model" }],
+    };
+    render(<AnswerView a={blocked} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Stopped by guardrails · Prompt injection");
+    expect(screen.queryByText("Sources")).toBeNull();
+  });
+
+  it("summarises redactions and quarantined passages", () => {
+    expect(guardSummary([
+      { stage: "input", rule: "pii_redaction", action: "redacted", detail: "PAN, PHONE" },
+      { stage: "context", rule: "indirect_injection", action: "quarantined", detail: "S3" },
+      { stage: "context", rule: "indirect_injection", action: "quarantined", detail: "S4" },
+    ])).toEqual([
+      "Removed from your question before it reached the model: PAN, PHONE",
+      "2 retrieved passages withheld for containing embedded instructions",
+    ]);
+    render(<AnswerView a={{ ...answer, guardrails: [{ stage: "input", rule: "pii_redaction", action: "redacted", detail: "PAN" }] }} />);
+    expect(screen.getByText("Guardrails applied")).toBeInTheDocument();
   });
 });

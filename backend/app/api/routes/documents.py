@@ -11,6 +11,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthContext, parse_uuid, require
+from app.core.cache import LRUCache
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import (
@@ -24,6 +25,7 @@ from app.models import (
 )
 from app.models.regulatory import DOCUMENT_STATUSES, DOCUMENT_TYPES
 from app.rag.retriever import HybridRetriever, RetrievalFilters
+from app.repositories.preload import preload
 from app.security.uploads import UploadRejectedError, resolve_storage_path, store_file, validate_pdf_upload
 from app.services.audit import audit
 from app.workers.queue import enqueue
@@ -157,6 +159,7 @@ def get_document(doc_id: str, auth: AuthContext = Depends(require("documents.rea
                           .order_by(DocumentVersion.version_number.desc())).all()
     rels_out = db.scalars(select(DocumentRelationship).where(DocumentRelationship.source_document_id == d.id)).all()
     rels_in = db.scalars(select(DocumentRelationship).where(DocumentRelationship.target_document_id == d.id)).all()
+    preload(db, RegulatoryDocument, [r.target_document_id for r in rels_out] + [r.source_document_id for r in rels_in])
 
     def rel_view(r: DocumentRelationship, outgoing: bool) -> dict | None:
         other_id = r.target_document_id if outgoing else r.source_document_id
@@ -233,6 +236,12 @@ def download(doc_id: str, version_id: str, auth: AuthContext = Depends(require("
                                  "X-Content-Type-Options": "nosniff"})
 
 
+_PAGE_COUNTS = LRUCache(max_items=2048)
+_PAGE_PNGS = LRUCache(max_items=400, max_bytes=128 * 1024 * 1024)
+# The URL names an immutable version, so the browser may keep it; "private" keeps it out of shared caches.
+_PNG_HEADERS = {"Cache-Control": "private, max-age=86400, immutable", "X-Content-Type-Options": "nosniff"}
+
+
 def _visible_version(db: Session, doc_id: str, version_id: str, org_id) -> tuple[RegulatoryDocument, DocumentVersion]:
     d = get_visible_document(db, doc_id, org_id)
     v = db.get(DocumentVersion, parse_uuid(version_id, "version"))
@@ -251,8 +260,11 @@ def viewer_info(doc_id: str, version_id: str, auth: AuthContext = Depends(requir
     path = resolve_storage_path(v.storage_path)
     if not path.is_file():
         raise HTTPException(404, "Original file is not available")
-    with fitz.open(path) as pdf:
-        pages = pdf.page_count
+    pages = _PAGE_COUNTS.get(v.id)
+    if pages is None:
+        with fitz.open(path) as pdf:
+            pages = pdf.page_count
+        _PAGE_COUNTS.set(v.id, pages)
     return {"title": d.title, "authority": d.authority.code, "page_count": pages,
             "source_url": d.source_url, "version_number": v.version_number,
             "download_url": f"/api/documents/{d.id}/versions/{v.id}/download"}
@@ -297,21 +309,27 @@ def page_image(doc_id: str, version_id: str, page_no: int, chunk: str | None = Q
     path = resolve_storage_path(v.storage_path)
     if not path.is_file():
         raise HTTPException(404, "Original file is not available")
+    if chunk:
+        c = db.get(DocumentChunk, parse_uuid(chunk, "chunk"))
+        if c is None or c.version_id != v.id:
+            raise HTTPException(404, "Passage not found")
+    # Access was checked above; a stored version's file never changes, so its renders can be reused.
+    key = (v.id, page_no, chunk or "", round(zoom, 2))
+    png = _PAGE_PNGS.get(key)
+    if png is not None:
+        return Response(png, media_type="image/png", headers=_PNG_HEADERS)
     with fitz.open(path) as pdf:
         if not 1 <= page_no <= pdf.page_count:
             raise HTTPException(404, "Page not found")
         page = pdf[page_no - 1]
         if chunk:
-            c = db.get(DocumentChunk, parse_uuid(chunk, "chunk"))
-            if c is None or c.version_id != v.id:
-                raise HTTPException(404, "Passage not found")
             for r in _highlight_rects(page, c.text):
                 annot = page.add_highlight_annot(r)
                 annot.set_colors(stroke=(1.0, 0.85, 0.2))
                 annot.update(opacity=0.45)
         png = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), annots=True).tobytes("png")
-    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600",
-                                                          "X-Content-Type-Options": "nosniff"})
+    _PAGE_PNGS.set(key, png)
+    return Response(png, media_type="image/png", headers=_PNG_HEADERS)
 
 
 @router.post("/upload", status_code=202)

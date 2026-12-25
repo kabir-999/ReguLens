@@ -4,7 +4,7 @@ import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { useMe } from "@/components/app/me-context";
+import { useCan, useMe } from "@/components/app/me-context";
 import { Logo } from "@/components/shared/logo";
 import { ThemeToggle } from "@/components/shared/theme-toggle";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -56,11 +56,14 @@ function UserMenu() {
 const TABS = [
   { href: "/app", label: "Home" },
   { href: "/app/assistant", label: "Chat" },
+  { href: "/app/security", label: "Security", permission: "audit.read" },
 ];
 
-/** Minimal shell: logo, Home / Chat tabs, theme toggle and account menu. Pages own their layout below. */
+/** Minimal shell: logo, Home / Chat (/ Security) tabs, theme toggle and account menu. Pages own their layout below. */
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const can = useCan();
+  const tabs = TABS.filter((t) => !("permission" in t) || !t.permission || can(t.permission));
   return (
     <div className="flex h-screen flex-col">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded focus:bg-card focus:px-3 focus:py-2">
@@ -69,7 +72,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="z-30 grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b bg-card/80 px-4 backdrop-blur-xl">
         <Logo href="/app" />
         <nav className="flex rounded-lg bg-muted p-0.5" aria-label="Main">
-          {TABS.map((t) => {
+          {tabs.map((t) => {
             const active = t.href === "/app" ? pathname === "/app" : pathname.startsWith(t.href);
             return (
               <Link key={t.href} href={t.href} aria-current={active ? "page" : undefined}

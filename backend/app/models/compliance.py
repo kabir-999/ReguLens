@@ -289,3 +289,9 @@ class AgentRun(UUIDPk, Base):
 
 Index("ix_tasks_org_status", ComplianceTask.organization_id, ComplianceTask.status)
 Index("ix_notifications_user_unread", Notification.user_id, Notification.read_at)
+# Chat sidebar: a user's conversations, newest first.
+Index("ix_investigations_user_kind_updated", Investigation.user_id, Investigation.kind, Investigation.updated_at)
+# Conversation history, in order.
+Index("ix_findings_investigation_created", InvestigationFinding.investigation_id, InvestigationFinding.created_at)
+# Security page and audit views: one organization's events of one kind over a time window.
+Index("ix_audit_org_action_created", AuditLog.organization_id, AuditLog.action, AuditLog.created_at)

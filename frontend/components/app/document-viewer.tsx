@@ -18,7 +18,8 @@ const ZOOMS = [75, 100, 125, 150, 200];
  */
 export function DocumentViewer({ source, onClose }: { source: Citation; onClose: () => void }) {
   const base = `/api/documents/${source.document_id}/versions/${source.version_id}`;
-  const { data: info } = useSWR<ViewerInfo>(`${base}/viewer`);
+  // A stored version never changes, so its page count is fetched once.
+  const { data: info } = useSWR<ViewerInfo>(`${base}/viewer`, { revalidateIfStale: false, revalidateOnReconnect: false });
   const [page, setPage] = useState(source.page_start ?? 1);
   const [zoom, setZoom] = useState(1);
   const [loading, setLoading] = useState(true);
@@ -93,7 +94,14 @@ export function DocumentViewer({ source, onClose }: { source: Citation; onClose:
           key={src}
           src={src}
           alt={`Page ${page} of ${source.title}`}
-          onLoad={() => setLoading(false)}
+          loading="eager"
+          fetchPriority="high"
+          decoding="async"
+          onLoad={() => {
+            setLoading(false);
+            // Warm the browser cache for the next page so paging forward is instant.
+            if (pages && page < pages) new Image().src = `${base}/pages/${page + 1}.png?zoom=2`;
+          }}
           onError={() => setLoading(false)}
           className="mx-auto h-auto max-w-none rounded-sm bg-white shadow-[0_2px_12px_rgba(0,0,0,0.12)] transition-opacity"
           style={{ width: `${ZOOMS[zoom]}%`, opacity: loading ? 0.4 : 1 }}

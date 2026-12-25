@@ -298,3 +298,7 @@ class IngestionJob(UUIDPk, Base):
         ),
         Index("ix_jobs_dequeue", "status", "run_after"),
     )
+
+
+# Document list "recently updated" sort.
+Index("ix_regdoc_updated_at", RegulatoryDocument.updated_at)

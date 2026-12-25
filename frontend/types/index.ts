@@ -116,6 +116,14 @@ export type Claim = {
   flags: string[];
 };
 
+/** One guardrail that fired while answering (input, retrieved context or output stage). */
+export type GuardEvent = {
+  stage: "input" | "context" | "output";
+  rule: string;
+  action: "blocked" | "redacted" | "quarantined";
+  detail: string;
+};
+
 export type AssistantAnswer = {
   investigation_id?: string;
   message_id?: string;
@@ -132,7 +140,8 @@ export type AssistantAnswer = {
     unsupported_figures: string[];
   };
   sources: Citation[];
-  mode: "generative" | "extractive" | "insufficient";
+  mode: "generative" | "extractive" | "insufficient" | "blocked";
+  guardrails?: GuardEvent[];
   retrieval: {
     timings_ms?: Record<string, number>;
     stages?: Record<string, number>;

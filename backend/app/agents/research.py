@@ -20,6 +20,7 @@ from app.agents.llm import LLMOutputError, LLMUnavailableError, parse_json
 from app.agents.runtime import AgentContext, BudgetExceededError, DeadlineExceededError, graph_config
 from app.agents.verification import verify_answer
 from app.rag.retriever import HybridRetriever, RetrievalFilters, assemble_context, expand_with_following
+from app.security.guardrails import canary_instruction, new_canary, quarantine_evidence, screen_output
 from app.security.prompt_guard import UNTRUSTED_CONTEXT_RULES, injection_score, wrap_source
 
 DISCLAIMER = ("ReguLens provides AI-assisted regulatory research for decision support. It is not legal or "
@@ -66,6 +67,8 @@ class ResearchState(TypedDict, total=False):
     feedback: str
     mode: str  # generative | extractive | insufficient
     warnings: list[str]
+    guardrails: list[dict]  # GuardEvent dicts from every stage
+    canary: str
 
 
 def _evidence_map(state: ResearchState) -> dict[str, str]:
@@ -100,9 +103,10 @@ def build_research_graph(ctx: AgentContext):
             d = e.citation()
             d["text"] = e.text
             evidence.append(d)
+        evidence, quarantined = quarantine_evidence(evidence)
         ctx.step("retrieve", candidates=res.stages, graph=res.graph_source, reranker=res.reranker,
-                 context_tokens=used, ms=ctx.retrieval_ms)
-        return {"evidence": evidence, "intent": res.query.intent, "warnings": state.get("warnings", []) + res.warnings,
+                 context_tokens=used, ms=ctx.retrieval_ms, quarantined=len(quarantined))
+        return {"evidence": evidence, "guardrails": (state.get("guardrails") or []) + [e.as_dict() for e in quarantined], "intent": res.query.intent, "warnings": state.get("warnings", []) + res.warnings,
                 "retrieval": {"timings_ms": res.timings_ms, "stages": res.stages, "graph_source": res.graph_source,
                               "reranker": res.reranker, "embedder": res.embedder, "intent": res.query.intent,
                               "authorities_detected": res.query.authorities}}
@@ -127,10 +131,11 @@ def build_research_graph(ctx: AgentContext):
             if state.get("feedback"):
                 user += f"\n\nYOUR PREVIOUS DRAFT FAILED VERIFICATION:\n{state['feedback']}\nFix these problems: copy " \
                         "quotes verbatim, cite correct sources, remove unsupported figures."
-            resp = ctx.call_llm(SYSTEM_PROMPT, user)
+            canary = state.get("canary") or new_canary()
+            resp = ctx.call_llm(f"{SYSTEM_PROMPT}\n\n{canary_instruction(canary)}", user)
             draft = parse_json(resp.text)
             ctx.step("generate", attempt=state.get("attempts", 0) + 1, tokens=resp.prompt_tokens + resp.completion_tokens)
-            return {"draft": draft, "mode": "generative", "attempts": state.get("attempts", 0) + 1}
+            return {"draft": draft, "mode": "generative", "attempts": state.get("attempts", 0) + 1, "canary": canary}
         except (LLMUnavailableError, BudgetExceededError, DeadlineExceededError, LLMOutputError) as exc:
             ctx.step("generate_failed", error=str(exc)[:200])
             if state.get("draft"):  # keep the previous (verified-with-issues) draft on retry failure
@@ -168,6 +173,14 @@ def build_research_graph(ctx: AgentContext):
 
     def finalize(state: ResearchState) -> dict:
         result = dict(state["result"])
+        guard = list(state.get("guardrails") or [])
+        if state.get("mode") in ("generative", "extractive"):
+            evidence_text = "\n".join(e["text"] for e in state.get("evidence", []))
+            result, events = screen_output(result, evidence_text, state.get("canary", ""), SYSTEM_PROMPT)
+            guard += [e.as_dict() for e in events]
+            if any(e.action == "blocked" for e in events):
+                state = {**state, "mode": "blocked"}
+            ctx.step("output_guard", events=len(events))
         used = {c for cl in result.get("claims", []) for c in cl["citations"]}
         used |= set(__import__("re").findall(r"\[(S\d+)\]", result.get("answer", "")))
         result["sources"] = [{k: v for k, v in e.items() if k != "text"} | {"cited": e["source_id"] in used}
@@ -177,6 +190,7 @@ def build_research_graph(ctx: AgentContext):
         result["warnings"] = state.get("warnings", []) + (
             ["Your question contained text resembling prompt-injection; it was treated as a plain question."]
             if state.get("query_flags") else [])
+        result["guardrails"] = guard
         result["disclaimer"] = DISCLAIMER
         ctx.step("finalize", mode=result["mode"])
         return {"result": result}

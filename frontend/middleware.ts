@@ -3,9 +3,10 @@ import { NextResponse, type NextRequest } from "next/server";
 /** Signed-in pages: the home page (what the assistant covers) and the chat. */
 export const HOME = "/app";
 export const CHAT = "/app/assistant";
+export const SECURITY = "/app/security";
 
 export function isAppPage(pathname: string): boolean {
-  return pathname === HOME || pathname === CHAT || pathname.startsWith(`${CHAT}/`);
+  return pathname === HOME || pathname === CHAT || pathname === SECURITY || pathname.startsWith(`${CHAT}/`);
 }
 
 /**

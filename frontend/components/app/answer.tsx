@@ -1,10 +1,10 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, CircleHelp, FileText, ShieldAlert } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleHelp, FileText, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { cn } from "@/lib/utils";
-import type { AssistantAnswer, Citation, Claim } from "@/types";
+import type { AssistantAnswer, Citation, Claim, GuardEvent } from "@/types";
 
 /** Renders answer text, turning [S1] / [S1, S2] markers into citation chips. Plain text only (no HTML injection). */
 export function CitedText({ text, onCite, sources }: { text: string; onCite?: (sid: string) => void; sources: Citation[] }) {
@@ -73,6 +73,31 @@ const VERIFY = {
   no_claims: { icon: CircleHelp, cls: "text-muted-foreground", text: "No verifiable claims" },
 } as const;
 
+const RULE_LABEL: Record<string, string> = {
+  prompt_injection: "Prompt injection",
+  jailbreak: "Jailbreak attempt",
+  prompt_extraction: "System-prompt extraction",
+  data_exfiltration: "Data-exfiltration attempt",
+  prompt_leakage: "Prompt leak",
+  indirect_injection: "Poisoned passage",
+  pii_redaction: "Personal data",
+  secret_redaction: "Secret",
+};
+
+/** Short, human summaries of the guardrails that fired on one answer, e.g. "Personal data redacted (PAN, PHONE)". */
+export function guardSummary(events: GuardEvent[] = []): string[] {
+  const out: string[] = [];
+  const redacted = (stage: string) => events.filter((e) => e.action === "redacted" && e.stage === stage)
+    .flatMap((e) => e.detail.split(/,\s*/)).filter(Boolean);
+  const inp = [...new Set(redacted("input"))];
+  if (inp.length) out.push(`Removed from your question before it reached the model: ${inp.join(", ")}`);
+  const outp = [...new Set(redacted("output"))];
+  if (outp.length) out.push(`Redacted from the answer: ${outp.join(", ")}`);
+  const q = events.filter((e) => e.action === "quarantined").length;
+  if (q) out.push(`${q} retrieved passage${q > 1 ? "s" : ""} withheld for containing embedded instructions`);
+  return out;
+}
+
 /** One answer: prose with citation chips, the cited documents underneath, checking details folded away. */
 export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Citation, page?: number) => void }) {
   const [details, setDetails] = useState(false);
@@ -85,6 +110,19 @@ export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Cit
     if (s) onOpen?.(s);
   };
 
+  if (a.mode === "blocked") {
+    const rule = a.guardrails?.find((e) => e.action === "blocked")?.rule;
+    return (
+      <div role="alert" className="flex gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[15px] leading-relaxed">
+        <ShieldX className="mt-0.5 size-5 shrink-0 text-destructive" />
+        <div>
+          <p className="mb-0.5 text-xs font-medium text-destructive">Stopped by guardrails{rule ? ` · ${RULE_LABEL[rule] ?? rule}` : ""}</p>
+          <p className="whitespace-pre-wrap">{a.answer}</p>
+        </div>
+      </div>
+    );
+  }
+
   if (a.mode === "insufficient") {
     return (
       <div className="rounded-xl border border-dashed bg-card/60 px-4 py-3 text-[15px] leading-relaxed">
@@ -94,6 +132,7 @@ export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Cit
     );
   }
 
+  const guards = guardSummary(a.guardrails);
   const checks = [...a.uncertainties, ...a.needs_human_verification,
     ...(a.verification?.unsupported_figures ?? []).map((f) => `The figure “${f}” does not appear in the cited sources.`)];
 
@@ -132,8 +171,13 @@ export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Cit
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
         <span className={cn("inline-flex items-center gap-1", v.cls)}><VIcon className="size-3.5" />{v.text}</span>
+        {guards.length > 0 && (
+          <span className="inline-flex items-center gap-1 text-primary" title={guards.join("\n")}>
+            <ShieldCheck className="size-3.5" />Guardrails applied
+          </span>
+        )}
         {a.mode === "extractive" && <span className="text-muted-foreground">Showing source passages (AI generation unavailable)</span>}
-        {(a.claims.length > 0 || checks.length > 0) && (
+        {(a.claims.length > 0 || checks.length > 0 || guards.length > 0) && (
           <button type="button" onClick={() => setDetails((d) => !d)} className="text-muted-foreground underline-offset-2 hover:text-foreground hover:underline" aria-expanded={details}>
             {details ? "Hide details" : "How this was checked"}
           </button>
@@ -152,6 +196,12 @@ export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Cit
                 </li>
               ))}
             </ul>
+          )}
+          {guards.length > 0 && (
+            <div>
+              <p className="mb-1 text-[11px] font-medium text-muted-foreground">Guardrails</p>
+              <ul className="list-disc space-y-0.5 pl-4 text-muted-foreground">{guards.map((g) => <li key={g}>{g}</li>)}</ul>
+            </div>
           )}
           {checks.length > 0 && (
             <div>

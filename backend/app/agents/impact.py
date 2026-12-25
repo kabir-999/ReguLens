@@ -34,6 +34,7 @@ from app.models import (
     TaskActivity,
 )
 from app.rag.retriever import HybridRetriever, RetrievalFilters
+from app.repositories.preload import preload
 from app.security.prompt_guard import UNTRUSTED_CONTEXT_RULES, wrap_source
 
 log = get_logger("impact")
@@ -237,6 +238,7 @@ def build_impact_graph(ctx: AgentContext):
 
     def propose_action_plan(state: ImpactState) -> dict:
         items = []
+        preload(db, ComplianceObligation, [uuid.UUID(oid) for oid in state.get("obligation_ids", [])])
         for oid in state.get("obligation_ids", []):
             o = db.get(ComplianceObligation, uuid.UUID(oid))
             if not o.suggested_action:

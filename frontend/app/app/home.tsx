@@ -16,7 +16,7 @@ const REGULATOR = { RBI: "Reserve Bank of India", SEBI: "Securities and Exchange
 /** Home: what the assistant can answer from, and the way into the chat. */
 export function Home() {
   const me = useMe();
-  const { data } = useSWR<Coverage>("/api/assistant/coverage");
+  const { data } = useSWR<Coverage>("/api/assistant/coverage", { dedupingInterval: 5 * 60_000 });
   const first = me.full_name.split(/\s+/)[0];
 
   return (

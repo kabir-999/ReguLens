@@ -8,9 +8,11 @@ from sqlalchemy.orm import Session
 from app.agents.research import run_research
 from app.agents.runtime import AgentContext
 from app.api.deps import AuthContext, get_auth, parse_uuid, require, user_rate_limit
+from app.core.cache import LRUCache
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.models import Investigation, InvestigationFinding
+from app.security.guardrails import screen_question
 from app.services.audit import audit
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
@@ -30,6 +32,15 @@ def _get_inv(db: Session, inv_id: str, auth: AuthContext) -> Investigation:
     return inv
 
 
+def blocked_result(message: str, events: list[dict]) -> dict:
+    from app.agents.research import DISCLAIMER
+
+    return {"answer": message, "mode": "blocked", "claims": [], "uncertainties": [], "needs_human_verification": [],
+            "insufficient_evidence": False, "sources": [], "retrieval": {}, "warnings": [], "guardrails": events,
+            "verification": {"status": "no_claims", "explicit_claims": 0, "verified_explicit_claims": 0,
+                             "issues": [], "unsupported_figures": []}, "disclaimer": DISCLAIMER}
+
+
 @router.post("/ask")
 def ask(body: AskIn, auth: AuthContext = Depends(require("assistant.use")),
         _rl: AuthContext = Depends(user_rate_limit("assistant", get_settings().assistant_rate_limit_per_minute)),
@@ -38,22 +49,34 @@ def ask(body: AskIn, auth: AuthContext = Depends(require("assistant.use")),
     if body.investigation_id:
         inv = _get_inv(db, body.investigation_id, auth)
     else:
-        inv = Investigation(organization_id=org_id, user_id=auth.user.id, title=body.question[:120], kind="research")
+        inv = Investigation(organization_id=org_id, user_id=auth.user.id, title=screen_question(body.question).question[:120],
+                            kind="research")
         db.add(inv)
         db.flush()
+    # Input guardrail: decide before anything is stored or sent to a model; keep only the redacted text.
+    verdict = screen_question(body.question)
+    question = verdict.question
     history = [{"role": f.role, "content": f.content} for f in db.scalars(
         select(InvestigationFinding).where(InvestigationFinding.investigation_id == inv.id)
         .order_by(InvestigationFinding.created_at.desc()).limit(6)).all()][::-1]
-    db.add(InvestigationFinding(organization_id=org_id, investigation_id=inv.id, role="user", content=body.question))
+    db.add(InvestigationFinding(organization_id=org_id, investigation_id=inv.id, role="user", content=question))
     db.commit()
 
-    ctx = AgentContext(db=db, org_id=org_id, user_id=auth.user.id, agent="research")
-    try:
-        result = run_research(ctx, body.question, history, {"authorities": body.authorities,
-                                                            "doc_types": body.document_types})
-    except Exception:
-        db.commit()  # persist the failed AgentRun record
-        raise HTTPException(503, "The research agent failed to complete. Please try again.") from None
+    if verdict.blocked:
+        result = blocked_result(verdict.message or "This request was blocked.", [e.as_dict() for e in verdict.events])
+    else:
+        ctx = AgentContext(db=db, org_id=org_id, user_id=auth.user.id, agent="research")
+        try:
+            result = run_research(ctx, question, history, {"authorities": body.authorities,
+                                                           "doc_types": body.document_types})
+        except Exception:
+            db.commit()  # persist the failed AgentRun record
+            raise HTTPException(503, "The research agent failed to complete. Please try again.") from None
+        result["guardrails"] = [e.as_dict() for e in verdict.events] + result.get("guardrails", [])
+    for ev in result.get("guardrails", []):
+        audit(db, "guardrail_triggered", actor_id=auth.user.id, org_id=org_id, target_type="investigation",
+              target_id=inv.id, ip=auth.ip, severity="warning" if ev["action"] == "blocked" else "info",
+              details={"stage": ev["stage"], "rule": ev["rule"], "action": ev["action"], "detail": ev["detail"][:300]})
     finding = InvestigationFinding(organization_id=org_id, investigation_id=inv.id, role="assistant",
                                    content=result.get("answer", ""), structured=result)
     db.add(finding)
@@ -126,6 +149,9 @@ TOPIC_LABELS = {
 }
 
 
+_COVERAGE = LRUCache(max_items=256, ttl_seconds=3600)
+
+
 @router.get("/coverage")
 def coverage(auth: AuthContext = Depends(require("assistant.use")), db: Session = Depends(get_db)) -> dict:
     """What the assistant can answer from: indexed documents per regulator and per topic.
@@ -135,6 +161,15 @@ def coverage(auth: AuthContext = Depends(require("assistant.use")), db: Session 
     """
     from app.api.routes.documents import visible
     from app.models import DocumentVersion, RegulatoryAuthority, RegulatoryDocument
+
+    # Changes only when a document is indexed or removed: key on a cheap stamp of the index state.
+    stamp = db.execute(select(func.count(), func.max(DocumentVersion.indexed_at), func.max(RegulatoryDocument.updated_at))
+                       .select_from(DocumentVersion)
+                       .join(RegulatoryDocument, RegulatoryDocument.current_version_id == DocumentVersion.id)).one()
+    key = (str(auth.org_id), *stamp)
+    cached = _COVERAGE.get(key)
+    if cached is not None:
+        return cached
 
     rows = db.execute(visible(
         select(RegulatoryDocument.id, RegulatoryDocument.title, RegulatoryDocument.topics,
@@ -158,4 +193,6 @@ def coverage(auth: AuthContext = Depends(require("assistant.use")), db: Session 
         e["examples"] = [t for _, t in sorted(e["examples"], reverse=True)[:3]]
         e["question"] = f"What do the {main} documents say about {e['label'].lower()}?"
         out.append(e)
-    return {"documents": len(rows), "authorities": authorities, "topics": out}
+    result = {"documents": len(rows), "authorities": authorities, "topics": out}
+    _COVERAGE.set(key, result)
+    return result

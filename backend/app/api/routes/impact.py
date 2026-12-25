@@ -22,6 +22,7 @@ from app.models import (
     RegulatoryDocument,
 )
 from app.models.compliance import ENTITY_TYPES
+from app.repositories.preload import preload
 from app.services.audit import audit
 from app.services.notify import notify_org_permission
 
@@ -174,6 +175,7 @@ def obligations(aid: str, auth: AuthContext = Depends(require("impact.read")), d
     if business_function:
         stmt = stmt.where(ComplianceObligation.business_function == business_function)
     rows = db.scalars(stmt.order_by(ComplianceObligation.confidence.desc())).all()
+    preload(db, RegulatoryDocument, [o.document_id for o in rows])  # one query, not one per obligation
     out = []
     for o in rows:
         d = db.get(RegulatoryDocument, o.document_id)

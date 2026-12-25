@@ -17,7 +17,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, tuple_
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -271,17 +271,27 @@ def expand_with_following(db, evidence: list[Evidence], top: int = 5, max_chars:
     """Append the next chunk of the same document version to the top passages, so clauses split
     across a chunk boundary (lists, tables, "as set out below") reach the model whole. Citations
     still point at the retrieved chunk; page_end widens to cover the added text."""
-    for e in evidence[:top]:
-        cur = db.get(DocumentChunk, e.chunk_id)
-        if cur is None:
+    head = evidence[:top]
+    if not head:
+        return evidence
+    # Two queries in total (not two per passage): the retrieved chunks' positions, then their successors.
+    pos = {cid: (vid, idx) for cid, vid, idx in db.execute(
+        select(DocumentChunk.id, DocumentChunk.version_id, DocumentChunk.chunk_index)
+        .where(DocumentChunk.id.in_([e.chunk_id for e in head]))).all()}
+    wanted = {(vid, idx + 1) for vid, idx in pos.values()}
+    following = {(vid, idx): (text, page_end) for vid, idx, text, page_end in db.execute(
+        select(DocumentChunk.version_id, DocumentChunk.chunk_index, DocumentChunk.text, DocumentChunk.page_end)
+        .where(tuple_(DocumentChunk.version_id, DocumentChunk.chunk_index).in_(list(wanted)))).all()} if wanted else {}
+    for e in head:
+        if e.chunk_id not in pos:
             continue
-        nxt = db.scalar(select(DocumentChunk).where(DocumentChunk.version_id == cur.version_id,
-                                                     DocumentChunk.chunk_index == cur.chunk_index + 1))
-        if nxt is None or len(e.text) + len(nxt.text) > max_chars:
+        vid, idx = pos[e.chunk_id]
+        nxt = following.get((vid, idx + 1))
+        if nxt is None or len(e.text) + len(nxt[0]) > max_chars:
             continue
-        e.text = f"{e.text}\n{nxt.text}"
-        if nxt.page_end and (e.page_end or 0) < nxt.page_end:
-            e.page_end = nxt.page_end
+        e.text = f"{e.text}\n{nxt[0]}"
+        if nxt[1] and (e.page_end or 0) < nxt[1]:
+            e.page_end = nxt[1]
     return evidence
 
 

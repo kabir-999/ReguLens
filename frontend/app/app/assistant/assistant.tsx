@@ -1,13 +1,13 @@
 "use client";
 
 import { ArrowUp, Loader2, MoreHorizontal, Paperclip, Pencil, SquarePen, Trash2 } from "lucide-react";
+import dynamic from "next/dynamic";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import useSWR from "swr";
 
 import { AnswerView } from "@/components/app/answer";
-import { DocumentViewer } from "@/components/app/document-viewer";
 import { useCan } from "@/components/app/me-context";
 import { Confirm } from "@/components/shared/confirm";
 import { ErrorState } from "@/components/shared/states";
@@ -21,6 +21,9 @@ import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { AssistantAnswer, Citation } from "@/types";
+
+// Loaded on first use: the viewer is not needed until a source is opened.
+const DocumentViewer = dynamic(() => import("@/components/app/document-viewer").then((m) => m.DocumentViewer), { ssr: false });
 
 type Msg = { id: string; role: "user" | "assistant"; content: string; structured?: AssistantAnswer | null; created_at: string; pending?: boolean };
 type Conv = { id: string; title: string; created_at: string; messages: Msg[] };
@@ -137,6 +140,12 @@ export function Assistant() {
     setQuestion("");
     const now = new Date().toISOString();
     setLocal((l) => [...l, { id: `u-${now}`, role: "user", content: text, created_at: now }, { id: "pending", role: "assistant", content: "", created_at: now, pending: true }]);
+    if (convId) {
+      void mutateList((cur) => {
+        const hit = cur?.items.find((c) => c.id === convId);
+        return cur && hit ? { ...cur, items: [{ ...hit, updated_at: now }, ...cur.items.filter((c) => c.id !== convId)] } : cur;
+      }, { revalidate: false });
+    }
     try {
       const res = await api<AssistantAnswer & { investigation_id: string; message_id: string }>("/api/assistant/ask", {
         method: "POST",
@@ -167,13 +176,37 @@ export function Assistant() {
   });
 
   const remove = async (id: string) => {
+    if (id === convId) router.replace("/app/assistant");
     try {
-      await api(`/api/assistant/conversations/${id}`, { method: "DELETE" });
+      await mutateList(async (cur) => {
+        await api(`/api/assistant/conversations/${id}`, { method: "DELETE" });
+        return cur && { ...cur, items: cur.items.filter((c) => c.id !== id) };
+      }, {
+        optimisticData: (cur) => cur ? { ...cur, items: cur.items.filter((c) => c.id !== id) } : { items: [] },
+        rollbackOnError: true, revalidate: false,
+      });
       toast.success("Conversation deleted");
-      mutateList();
-      if (id === convId) router.replace("/app/assistant");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Delete failed");
+    }
+  };
+
+  // Rename: the new title shows in the sidebar and header immediately; rolled back if the server refuses.
+  const saveRename = async (id: string, title: string) => {
+    setRename(null);
+    const retitle = <T extends { id: string; title: string }>(c: T) => (c.id === id ? { ...c, title } : c);
+    if (conv?.id === id) void mutateConv((cur) => cur && { ...cur, title }, { revalidate: false });
+    try {
+      await mutateList(async (cur) => {
+        await api(`/api/assistant/conversations/${id}`, { method: "PATCH", body: { title } });
+        return cur && { ...cur, items: cur.items.map(retitle) };
+      }, {
+        optimisticData: (cur) => cur ? { ...cur, items: cur.items.map(retitle) } : { items: [] },
+        rollbackOnError: true, revalidate: false,
+      });
+    } catch (e) {
+      if (conv?.id === id) void mutateConv();
+      toast.error(e instanceof Error ? e.message : "Rename failed");
     }
   };
 
@@ -307,13 +340,7 @@ export function Assistant() {
           <Input value={rename?.title ?? ""} maxLength={200} onChange={(e) => setRename((r) => (r ? { ...r, title: e.target.value } : r))} aria-label="Title" />
           <DialogFooter>
             <Button variant="outline" onClick={() => setRename(null)}>Cancel</Button>
-            <Button disabled={!rename?.title.trim()} onClick={async () => {
-              if (!rename) return;
-              try {
-                await api(`/api/assistant/conversations/${rename.id}`, { method: "PATCH", body: { title: rename.title.trim() } });
-                mutateList(); mutateConv(); setRename(null);
-              } catch (e) { toast.error(e instanceof Error ? e.message : "Rename failed"); }
-            }}>Save</Button>
+            <Button disabled={!rename?.title.trim()} onClick={() => rename && void saveRename(rename.id, rename.title.trim())}>Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
