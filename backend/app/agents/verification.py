@@ -65,6 +65,16 @@ def quote_found(quote: str, source_text: str) -> float:
     return fuzz.partial_ratio(q, s)
 
 
+def _insights(raw) -> dict:
+    """Optional, clearly AI-generated context (why it matters, advantages, an example). Never verified as fact."""
+    raw = raw if isinstance(raw, dict) else {}
+    adv = raw.get("advantages") if isinstance(raw.get("advantages"), list) else []
+    return {"why_it_matters": str(raw.get("why_it_matters") or "").strip()[:1200],
+            "advantages": [str(a).strip()[:300] for a in adv if str(a).strip()][:5],
+            "example": str(raw.get("example") or "").strip()[:1500],
+            "example_is_illustrative": bool(raw.get("example_is_illustrative"))}
+
+
 def verify_answer(draft: dict, evidence: dict[str, str]) -> dict:
     """draft: model output; evidence: {source_id: text}. Returns verified draft + report."""
     claims_out = []
@@ -148,6 +158,7 @@ def verify_answer(draft: dict, evidence: dict[str, str]) -> dict:
         "needs_human_verification": [str(u)[:500] for u in (draft.get("needs_human_verification") or [])][:10]
         + [f"Interpretive claim: {c['statement'][:160]}" for c in claims_out if "interpretive_ambiguity" in c["flags"]][:5],
         "insufficient_evidence": bool(draft.get("insufficient_evidence")),
+        "insights": _insights(draft.get("insights")),
         "verification": {
             "status": overall,
             "explicit_claims": len(explicit),

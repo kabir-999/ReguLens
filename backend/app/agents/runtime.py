@@ -56,13 +56,14 @@ class AgentContext:
     def step(self, node: str, **info) -> None:
         self.trace.append({"node": node, "t_ms": int((time.perf_counter() - self.started) * 1000), **info})
 
-    def call_llm(self, system: str, user: str, *, json_mode: bool = True, max_tokens: int | None = None) -> LLMResponse:
+    def call_llm(self, system: str, user: str, *, json_mode: bool = True, max_tokens: int | None = None,
+                 temperature: float | None = None) -> LLMResponse:
         self.check()
         est_prompt = (len(system) + len(user)) // 4
         if self.tokens_used + est_prompt > self.token_budget:
             raise BudgetExceededError(f"{self.agent}: prompt would exceed the token budget")
         remaining = max(5.0, self.deadline - time.monotonic())
-        resp = self.llm.complete(system, user, json_mode=json_mode, max_tokens=max_tokens)
+        resp = self.llm.complete(system, user, json_mode=json_mode, max_tokens=max_tokens, temperature=temperature)
         if time.monotonic() > self.deadline + 1 and remaining < 6:
             raise DeadlineExceededError(f"{self.agent} exceeded its time limit")
         self.prompt_tokens += resp.prompt_tokens or est_prompt

@@ -16,6 +16,7 @@ from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
+from app.agents.answer_style import answer_style
 from app.agents.llm import LLMOutputError, LLMUnavailableError, parse_json
 from app.agents.runtime import AgentContext, BudgetExceededError, DeadlineExceededError, graph_config
 from app.agents.verification import verify_answer
@@ -40,23 +41,26 @@ STRICT RULES
    - "suggested_action": a practical next step for a compliance team. Never present as a legal requirement.
 4. Do not invent circular numbers, dates or figures. Copy numbers exactly as they appear.
 5. Never assume one document supersedes another unless a source explicitly says so.
-6. Answer in DETAIL by default, like a compliance expert briefing a colleague. Structure:
-   - One or two opening sentences that directly answer the question.
-   - Then numbered points covering everything the sources say that is relevant: who it applies to, the
-     exact requirements, figures, limits, timelines and frequencies, procedures and steps, conditions,
-     exceptions, and penalties or consequences. Each point 1-3 sentences, with [S#] markers.
-   - When several documents are relevant, cover each and name the document in the point.
-   Keep it short ONLY if the user explicitly asks for a brief, short or one-line answer.
-   Do not comment on excerpts, formatting or what the sources do not show unless it changes the answer.
-   Use "uncertainties" (at most 2) only for a genuine gap that affects the answer; otherwise leave it empty.
-   Use "needs_human_verification" only for points a professional must confirm before relying on the answer.
+6. Follow the ANSWER FORMAT given with the question exactly (length, lines, points). Lead with the
+   requirement itself. Do not comment on excerpts, formatting or what the sources do not show unless it
+   changes the answer. Use "uncertainties" (at most 2) only for a genuine gap that affects the answer.
+   Use "needs_human_verification" only for points a professional must confirm before relying on it.
 7. {UNTRUSTED_CONTEXT_RULES}
+8. "insights" adds value beyond the sources. Fill only the fields the ANSWER FORMAT lists, else leave them empty:
+   - "why_it_matters": why this rule exists / the need it addresses (2-3 sentences). You may reason from
+     general knowledge, but do not state any rule, figure or deadline that is not in the sources.
+   - "advantages": 2-4 short benefits of the requirement for customers, the regulated entity or the system.
+   - "example": a concrete, realistic worked example. Use one from the sources if present (cite [S#]);
+     otherwise INVENT an illustrative one with a hypothetical entity (e.g. "PayCo Ltd") and set
+     "example_is_illustrative": true. An invented example must apply the rules exactly as the sources
+     state them and must not add new obligations. Any figure that comes from a source keeps its [S#].
 
 Keep "claims" to the 6 most important facts, each quote at most 40 words, so the answer itself gets the space.
 
 Respond with a single JSON object:
 {{"answer": "complete plain-text answer (numbered points allowed, separated by newlines) with [S#] markers after supported statements",
   "claims": [{{"statement": "...", "type": "explicit|interpretation|suggested_action", "citations": ["S1"], "quote": "..."}}],
+  "insights": {{"why_it_matters": "", "advantages": [], "example": "", "example_is_illustrative": false}},
   "uncertainties": ["..."], "needs_human_verification": ["..."], "insufficient_evidence": false}}"""
 
 
@@ -133,13 +137,17 @@ def build_research_graph(ctx: AgentContext):
                             e["text"], e["injection_flag"])
                 for e in state["evidence"])
             history = "\n".join(f"{h['role'].upper()}: {h['content'][:600]}" for h in (state.get("history") or [])[-4:])
+            style = answer_style(state["question"])
+            extras = ", ".join(style.extras) if style.extras else "none (leave insights empty)"
             user = (f"Conversation so far (for context only):\n{history}\n\n" if history else "") + \
-                   f"SOURCES:\n{sources}\n\nQUESTION (intent: {state.get('intent', 'general')}):\n{state['question']}"
+                   f"SOURCES:\n{sources}\n\nQUESTION (intent: {state.get('intent', 'general')}):\n{state['question']}" \
+                   f"\n\nANSWER FORMAT: {style.instruction}\nINSIGHTS TO FILL: {extras}"
             if state.get("feedback"):
                 user += f"\n\nYOUR PREVIOUS DRAFT FAILED VERIFICATION:\n{state['feedback']}\nFix these problems: copy " \
                         "quotes verbatim, cite correct sources, remove unsupported figures."
             canary = state.get("canary") or new_canary()
-            resp = ctx.call_llm(f"{SYSTEM_PROMPT}\n\n{canary_instruction(canary)}", user, max_tokens=1600)
+            resp = ctx.call_llm(f"{SYSTEM_PROMPT}\n\n{canary_instruction(canary)}", user,
+                                max_tokens=style.max_tokens, temperature=0.3)
             draft = parse_json(resp.text)
             ctx.step("generate", attempt=state.get("attempts", 0) + 1, tokens=resp.prompt_tokens + resp.completion_tokens)
             return {"draft": draft, "mode": "generative", "attempts": state.get("attempts", 0) + 1, "canary": canary}
@@ -192,6 +200,7 @@ def build_research_graph(ctx: AgentContext):
         used |= set(__import__("re").findall(r"\[(S\d+)\]", result.get("answer", "")))
         result["sources"] = [{k: v for k, v in e.items() if k != "text"} | {"cited": e["source_id"] in used}
                              for e in state.get("evidence", [])]
+        result["answer"] = _tidy_points(result.get("answer", ""))
         result["mode"] = state.get("mode")
         result["retrieval"] = state.get("retrieval", {})
         result["warnings"] = state.get("warnings", []) + (
@@ -223,6 +232,14 @@ def _degrade_message(exc: Exception) -> str:
     if isinstance(exc, BudgetExceededError | DeadlineExceededError):
         return "The research agent hit its time/token limit; showing extracted source passages instead."
     return "The model's output could not be validated; showing extracted source passages instead."
+
+
+def _tidy_points(text: str) -> str:
+    """Put each numbered point on its own line ("... [S1]. 2. Banks ..." -> new line before "2.")."""
+    import re
+
+    text = re.sub(r"(?<=[.\]:;])\s+(?=(?:[1-9]|1[0-9])\.\s+[A-Z])", "\n", text or "")
+    return "\n".join(line.strip() for line in text.splitlines()).strip()
 
 
 def _extractive_draft(state: ResearchState) -> dict:

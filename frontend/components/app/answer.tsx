@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, ChevronRight, CircleHelp, FileText, ShieldAlert, ShieldCheck, ShieldX } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleHelp, FileText, Lightbulb, ShieldAlert, ShieldCheck, Sparkles, ShieldX, ThumbsUp } from "lucide-react";
 import { Fragment, useState } from "react";
 
 import { cn } from "@/lib/utils";
@@ -73,6 +73,40 @@ const VERIFY = {
   no_claims: { icon: CircleHelp, cls: "text-muted-foreground", text: "No verifiable claims" },
 } as const;
 
+/** Why it matters, advantages and an example: context the model adds beyond the sources, labelled as such. */
+function Insights({ a, onCite }: { a: AssistantAnswer; onCite: (sid: string) => void }) {
+  const ins = a.insights;
+  if (!ins || (!ins.why_it_matters && !ins.advantages?.length && !ins.example)) return null;
+  return (
+    <div className="space-y-3 rounded-xl border bg-card/60 p-4 text-[14px] leading-6">
+      {ins.why_it_matters && (
+        <div>
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-foreground"><Lightbulb className="size-3.5 text-primary" />Why it matters</p>
+          <p className="text-muted-foreground"><CitedText text={ins.why_it_matters} onCite={onCite} sources={a.sources} /></p>
+        </div>
+      )}
+      {ins.advantages?.length > 0 && (
+        <div>
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-foreground"><ThumbsUp className="size-3.5 text-primary" />Advantages</p>
+          <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
+            {ins.advantages.map((x) => <li key={x}><CitedText text={x} onCite={onCite} sources={a.sources} /></li>)}
+          </ul>
+        </div>
+      )}
+      {ins.example && (
+        <div>
+          <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+            <Sparkles className="size-3.5 text-primary" />Example
+            {ins.example_is_illustrative && <span className="rounded-full bg-muted px-1.5 py-px text-[10px] font-medium text-muted-foreground">Illustrative · AI-generated</span>}
+          </p>
+          <p className="whitespace-pre-wrap text-muted-foreground"><CitedText text={ins.example} onCite={onCite} sources={a.sources} /></p>
+        </div>
+      )}
+      <p className="text-[11px] text-muted-foreground/80">AI-generated context to help you understand the rule. The answer above is the part grounded in the sources.</p>
+    </div>
+  );
+}
+
 const RULE_LABEL: Record<string, string> = {
   prompt_injection: "Prompt injection",
   jailbreak: "Jailbreak attempt",
@@ -143,6 +177,8 @@ export function AnswerView({ a, onOpen }: { a: AssistantAnswer; onOpen?: (s: Cit
           <p key={i}><CitedText text={p} onCite={open} sources={a.sources} /></p>
         ))}
       </div>
+
+      <Insights a={a} onCite={open} />
 
       {docs.length > 0 && (
         <div>

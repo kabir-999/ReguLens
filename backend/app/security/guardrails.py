@@ -228,17 +228,24 @@ def _leaks_prompt(text: str, canary: str, system_prompt: str) -> bool:
     return any(" ".join(words[i:i + 12]).lower() in low for i in range(0, max(0, len(words) - 12), 6))
 
 
+def _insight_texts(ins) -> list[str]:
+    if not isinstance(ins, dict):
+        return []
+    return [ins.get("why_it_matters") or "", ins.get("example") or "", *(ins.get("advantages") or [])]
+
+
 def screen_output(result: dict, evidence_text: str, canary: str, system_prompt: str) -> tuple[dict, list[GuardEvent]]:
     """Check a generated answer before it is shown or stored. Returns (result, events)."""
     events: list[GuardEvent] = []
     fields = [result.get("answer", ""), *(c.get("statement", "") for c in result.get("claims", [])),
-              *result.get("uncertainties", []), *result.get("needs_human_verification", [])]
+              *result.get("uncertainties", []), *result.get("needs_human_verification", []),
+              *_insight_texts(result.get("insights"))]
     if any(_leaks_prompt(f, canary, system_prompt) for f in fields if f):
         events.append(GuardEvent("output", "prompt_leakage", "blocked",
                                  "The answer contained confidential instructions and was withheld"))
         return ({**result, "answer": "The answer was withheld because it contained confidential system "
                                      "instructions. Please rephrase your question.",
-                 "claims": [], "uncertainties": [], "needs_human_verification": []}, events)
+                 "claims": [], "uncertainties": [], "needs_human_verification": [], "insights": {}}, events)
 
     secret_hits: list[str] = []
     pii_hits: list[str] = []
@@ -255,6 +262,12 @@ def screen_output(result: dict, evidence_text: str, canary: str, system_prompt: 
     out["claims"] = [{**c, "statement": clean(c.get("statement", ""))} for c in out.get("claims", [])]
     out["uncertainties"] = [clean(u) for u in out.get("uncertainties", [])]
     out["needs_human_verification"] = [clean(u) for u in out.get("needs_human_verification", [])]
+    if isinstance(out.get("insights"), dict):
+        ins = dict(out["insights"])
+        ins["why_it_matters"] = clean(ins.get("why_it_matters", ""))
+        ins["example"] = clean(ins.get("example", ""))
+        ins["advantages"] = [clean(a) for a in ins.get("advantages", [])]
+        out["insights"] = ins
     if secret_hits:
         events.append(GuardEvent("output", "secret_redaction", "redacted", ", ".join(sorted(set(secret_hits)))))
     if pii_hits:

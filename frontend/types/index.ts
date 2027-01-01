@@ -142,6 +142,8 @@ export type AssistantAnswer = {
   sources: Citation[];
   mode: "generative" | "extractive" | "insufficient" | "blocked";
   guardrails?: GuardEvent[];
+  /** AI-generated context beyond the sources; shown labelled, never verified as fact. */
+  insights?: { why_it_matters: string; advantages: string[]; example: string; example_is_illustrative: boolean };
   retrieval: {
     timings_ms?: Record<string, number>;
     stages?: Record<string, number>;
